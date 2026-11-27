@@ -36,6 +36,9 @@ import {
   type RawTx,
 } from "./rpc";
 import { getChainId, getSigner, chainName } from "./wallet";
+import { quoteFees } from "./fees";
+
+export { FEE_NOTE } from "./fees";
 
 export { RATE_LIMITED, cooldownRemainingMs, waitForCooldown } from "./rpc";
 
@@ -73,6 +76,18 @@ export type Limits = {
   bondSlices: number;
   /** the most rows one page of cards or of the ledger carries */
   page: number;
+  /** a dispute's reason, in characters */
+  reason: [number, number];
+  /** the longest delivery address */
+  url: number;
+  /** seconds from accept within which the maker must deliver */
+  deliverWindow: number;
+  /** seconds from delivery within which the buyer may dispute */
+  reviewWindow: number;
+  /** the maker's stake and the buyer's dispute bond are each the price divided by this */
+  stakeShare: number;
+  /** and never less than this, in atto */
+  minStakeAtto: string;
 };
 
 export const LIMITS: Limits = {
@@ -83,12 +98,63 @@ export const LIMITS: Limits = {
   minBondAtto: (10n ** 18n).toString(),
   bondSlices: 4,
   page: 24,
+  reason: [10, 280],
+  url: 300,
+  deliverWindow: 1800,
+  reviewWindow: 900,
+  stakeShare: 10,
+  minStakeAtto: (10n ** 16n).toString(),
 };
 
 export type Outcome = "exact" | "outside" | "ambiguous" | "unclear" | "";
 export const OUTCOMES: Outcome[] = ["exact", "outside", "ambiguous", "unclear"];
-export type OrderStatus = "booked" | "accepted" | "declined" | "cancelled" | "refunded" | "";
-export const STATUSES: OrderStatus[] = ["booked", "accepted", "declined", "cancelled", "refunded"];
+export type OrderStatus =
+  | "booked"
+  | "accepted"
+  | "delivered"
+  | "released"
+  | "settled"
+  | "judged"
+  | "reclaimed"
+  | "declined"
+  | "cancelled"
+  | "refunded"
+  | "";
+export const STATUSES: OrderStatus[] = ["booked", "accepted", "delivered", "released", "settled", "judged", "reclaimed", "declined", "cancelled", "refunded"];
+/** The statuses in which an order still holds its price in escrow. */
+export const LIVE_STATUSES: OrderStatus[] = ["booked", "accepted", "delivered"];
+export const isLive = (o: { status: OrderStatus }): boolean => LIVE_STATUSES.includes(o.status);
+/** What a dispute came to. */
+export type Verdict = "delivered" | "not_delivered" | "unclear" | "";
+export const VERDICTS: Verdict[] = ["delivered", "not_delivered", "unclear"];
+
+/** The maker's stake on an accepted order, and the buyer's bond on a dispute: a tenth of the price, at least 0.01 GEN. */
+export function stakeOf(priceAtto: string | bigint, limits: Pick<Limits, "stakeShare" | "minStakeAtto"> = LIMITS): bigint {
+  const tenth = BigInt(priceAtto || 0) / BigInt(Math.max(1, limits.stakeShare));
+  const least = BigInt(limits.minStakeAtto);
+  return tenth > least ? tenth : least;
+}
+
+/**
+ * Why the contract would refuse a delivery address, as a sentence; "" when it may be sent. The same rule
+ * as the contract's: https, a lowercase host with a dot, then a path, with letters, digits and - . _ ~ / only.
+ */
+export function urlProblem(raw: string, most: number = LIMITS.url): string {
+  const url = String(raw ?? "").trim();
+  if (!url) return "Paste the https address of the page that holds the work.";
+  if (url.length > most) return `The delivery address is at most ${most} characters; this one is ${url.length}.`;
+  if (!url.startsWith("https://")) return "The delivery address starts with https://.";
+  const rest = url.slice("https://".length);
+  if (!/^[A-Za-z0-9\-._~/]*$/.test(rest)) return "The delivery address uses only letters, digits and - . _ ~ / after https:// (no query, #, port or %).";
+  const slash = rest.indexOf("/");
+  const host = slash === -1 ? rest : rest.slice(0, slash);
+  const path = slash === -1 ? "" : rest.slice(slash + 1);
+  if (slash === -1 || !path || !host.includes(".") || host !== host.toLowerCase() || host.startsWith(".") || host.endsWith("."))
+    return "The delivery address names a lowercase host such as example.com, then a path.";
+  const segs = "/" + path + "/";
+  if (rest.includes("//") || segs.includes("/./") || segs.includes("/../")) return 'The delivery address has no empty, "." or ".." segment.';
+  return "";
+}
 
 /** The typographic characters a keyboard or a phone puts in by itself, and the plain ones the contract turns them into. */
 const TYPOGRAPHIC: [string, string][] = [
@@ -194,6 +260,31 @@ export type Order = {
   line: string;
   at: number;
   settledAt: number;
+  /** the maker's stake once accepted, in atto */
+  stakeAtto: string;
+  acceptedAt: number;
+  /** the chain second by which the maker must deliver; 0 until accepted */
+  deliverBy: number;
+  /** the page the maker named */
+  url: string;
+  deliveredAt: number;
+  /** the chain second until which the buyer may dispute; 0 until delivered */
+  reviewUntil: number;
+  disputeBondAtto: string;
+  /** the buyer's reason for a dispute */
+  reason: string;
+  verdict: Verdict;
+  /** two letters, terms-first then page-first (D, N or U), or a mark: -- unreadable, ++ too long, !! not fetched */
+  deliveryMask: string;
+  /** sha256 of the page text the validators read */
+  pageFp: string;
+  fetchFailures: number;
+  toMakerAtto: string;
+  toBuyerAtto: string;
+  /** who the maker's stake went to, and who the dispute bond went to */
+  stakeTo: string;
+  bondTo: string;
+  settledBy: string;
 };
 
 export type Standing = { card: string; exists: boolean; open: boolean; frozen: boolean; flags: string[]; clean: boolean };
@@ -205,7 +296,7 @@ export type Rule = { sections: { title: string; text: string }[]; limits: Limits
 export type Refusal = { seq: number; by: string; card: string; reason: string; at: number };
 
 /** stats(): whatever counters the contract publishes, in its own order. */
-export type Stats = { entries: { key: string; value: string }[] };
+export type Stats = { entries: { key: string; value: string }[]; now: number };
 
 export type Votes = { agree: number; disagree: number; idle: number };
 export type TxStatus = {
@@ -214,6 +305,8 @@ export type TxStatus = {
   applied: boolean | null; // null until votes exist
   undetermined: boolean; // finished with no majority: nothing was stored
   exec: string | null; // SUCCESS | ERROR | null
+  /** Studio v0.123's txExecutionResultName: FINISHED_WITH_RETURN or FINISHED_WITH_ERROR, "" before it is recorded */
+  execution?: string;
   result: Record<string, unknown> | null; // the contract's JSON return, if any
   message: string; // raw decoded return / error text
 };
@@ -257,7 +350,7 @@ export const idNumber = (id: string): number => Number(/(\d+)$/.exec(id)?.[1] ??
 // ---- low-level view access --------------------------------------------------
 
 // The SDK's studionet object carries another explorer URL; the RPC and explorer hosts are set here.
-const studio = {
+export const studio = {
   ...studionet,
   rpcUrls: { ...studionet.rpcUrls, default: { http: [RPC_URL] } },
   blockExplorers: { default: { name: "GenLayer Studio Explorer", url: EXPLORER_URL } },
@@ -437,6 +530,23 @@ export function mapOrder(r: Row, id = ""): Order {
     line: str(r.line),
     at: secs(r.at),
     settledAt: secs(r.settled_at),
+    stakeAtto: atto(r.stake),
+    acceptedAt: secs(r.accepted_at),
+    deliverBy: secs(r.deliver_by),
+    url: str(r.url),
+    deliveredAt: secs(r.delivered_at),
+    reviewUntil: secs(r.review_until),
+    disputeBondAtto: atto(r.dispute_bond),
+    reason: str(r.reason),
+    verdict: VERDICTS.includes(str(r.verdict) as Verdict) ? (str(r.verdict) as Verdict) : "",
+    deliveryMask: str(r.delivery_mask),
+    pageFp: str(r.page_fp),
+    fetchFailures: num(r.fetch_failures),
+    toMakerAtto: atto(r.to_maker),
+    toBuyerAtto: atto(r.to_buyer),
+    stakeTo: addr(r.stake_to),
+    bondTo: addr(r.bond_to),
+    settledBy: addr(r.settled_by),
   };
 }
 
@@ -468,6 +578,12 @@ export function mapRule(r: Row): Rule {
       minBondAtto: minBond === "0" ? LIMITS.minBondAtto : minBond,
       bondSlices: Math.max(1, num(l.bond_slices, LIMITS.bondSlices)),
       page: Math.max(1, num(l.page, LIMITS.page)),
+      reason: pair(l.reason, LIMITS.reason),
+      url: Math.max(1, num(l.url, LIMITS.url)),
+      deliverWindow: Math.max(1, num(l.deliver_window, LIMITS.deliverWindow)),
+      reviewWindow: Math.max(1, num(l.review_window, LIMITS.reviewWindow)),
+      stakeShare: Math.max(1, num(l.stake_share, LIMITS.stakeShare)),
+      minStakeAtto: atto(l.min_stake) === "0" ? LIMITS.minStakeAtto : atto(l.min_stake),
     },
   };
 }
@@ -537,12 +653,30 @@ export async function readLedger(count: number = LIMITS.page, opts: { fresh?: bo
 }
 
 /** stats(): the contract's counters, whatever they are called. */
-export async function readStats(): Promise<ReadResult<Stats>> {
-  const value = await view("stats", []);
-  const entries = Object.entries(asRow(value))
+export async function readStats(opts: { fresh?: boolean } = {}): Promise<ReadResult<Stats>> {
+  const value = await view("stats", [], opts);
+  const row = asRow(value);
+  const entries = Object.entries(row)
+    .filter(([key]) => key !== "now")
     .filter(([, v]) => typeof v === "number" || typeof v === "bigint" || (typeof v === "string" && /^\d+$/.test(v)))
     .map(([key, v]) => ({ key, value: String(v) }));
-  return result({ entries });
+  return result({ entries, now: secs(row.now) });
+}
+
+/**
+ * The chain's clock, in seconds, as stats() reads it, and the local instant it was read at; every
+ * countdown on an order runs from this, so a visitor's own clock being off never moves a deadline.
+ */
+export async function readChainClock(): Promise<{ now: number; readAt: number }> {
+  if (isMock) return { now: Math.floor(Date.now() / 1000), readAt: Date.now() };
+  const s = await readStats({ fresh: true });
+  return { now: s.data.now || Math.floor(Date.now() / 1000), readAt: Date.now() };
+}
+
+/** credit_of(address): what one address may withdraw, or stake on an accept or a dispute, in atto. */
+export async function readCredit(address: string, opts: { fresh?: boolean } = {}): Promise<ReadResult<string>> {
+  const r = asRow(await view("credit_of", [address.toLowerCase()], opts));
+  return result(atto(r.credit));
 }
 
 /** rule(): the agreement rule in the contract's words, with its caps. The built-in caps stand in when it cannot be read. */
@@ -582,7 +716,21 @@ export async function readStanding(card: string): Promise<ReadResult<Standing>> 
 
 // ---- writes: one builder per method ----------------------------------------------
 
-export type WriteFn = "publish_card" | "quote" | "accept" | "decline" | "cancel" | "revise_card" | "close_card";
+export type WriteFn =
+  | "publish_card"
+  | "quote"
+  | "accept"
+  | "decline"
+  | "cancel"
+  | "revise_card"
+  | "close_card"
+  | "deliver"
+  | "release"
+  | "dispute"
+  | "settle"
+  | "reclaim"
+  | "deposit"
+  | "withdraw";
 
 /** One contract call, ready to sign: the method, its arguments in the contract's order, and the value sent. */
 export type Call = { fn: WriteFn; args: Arg[]; value?: bigint };
@@ -601,9 +749,9 @@ export const calls = {
   }),
   /** quote(card, brief), payable: the value sent must equal the card's top price exactly. */
   quote: (card: string, brief: string, topPriceAtto: bigint): Call => ({ fn: "quote", args: [card, brief.trim()], value: topPriceAtto }),
-  /** accept(order): the card's maker, on a booked order. */
+  /** accept(order): the card's maker, on a booked order; a tenth of the price is staked from the maker's credit. */
   accept: (order: string): Call => ({ fn: "accept", args: [order] }),
-  /** decline(order): the card's maker, on a booked order. */
+  /** decline(order): the card's maker, on a booked or accepted order. */
   decline: (order: string): Call => ({ fn: "decline", args: [order] }),
   /** cancel(order): the buyer, on a booked order. */
   cancel: (order: string): Call => ({ fn: "cancel", args: [order] }),
@@ -614,10 +762,24 @@ export const calls = {
   }),
   /** close_card(card): the maker, when the card has no booked order. */
   closeCard: (card: string): Call => ({ fn: "close_card", args: [card] }),
+  /** deliver(order, url): the maker, on an accepted order, before deliver_by. */
+  deliver: (order: string, url: string): Call => ({ fn: "deliver", args: [order, url.trim()] }),
+  /** release(order): the buyer, on a delivered order: the maker is paid. */
+  release: (order: string): Call => ({ fn: "release", args: [order] }),
+  /** dispute(order, reason): the buyer, inside the review window; the bond comes from the buyer's credit. */
+  dispute: (order: string, reason: string): Call => ({ fn: "dispute", args: [order, tidy(reason)] }),
+  /** settle(order): anybody, once the review window has passed with no dispute. */
+  settle: (order: string): Call => ({ fn: "settle", args: [order] }),
+  /** reclaim(order): the buyer, once deliver_by has passed with nothing delivered. */
+  reclaim: (order: string): Call => ({ fn: "reclaim", args: [order] }),
+  /** deposit(), payable: the value sent becomes the sender's credit. */
+  deposit: (valueAtto: bigint): Call => ({ fn: "deposit", args: [], value: valueAtto }),
+  /** withdraw(): the whole of the sender's credit is paid out. */
+  withdraw: (): Call => ({ fn: "withdraw", args: [] }),
 };
 
 /** True for the one call the validators judge: the rail then shows their votes. */
-export const isJudged = (fn: WriteFn) => fn === "quote";
+export const isJudged = (fn: WriteFn) => fn === "quote" || fn === "dispute";
 
 const WRONG_CHAIN = (chainId: number | null) =>
   `Your wallet is on ${chainName(chainId)}. Switch it to GenLayer Studio (chain 61999) before signing.`;
@@ -637,11 +799,14 @@ export async function write(call: Call): Promise<string> {
   const chainId = await getChainId(signer.provider);
   if (chainId !== CHAIN_ID) throw new Error(WRONG_CHAIN(chainId));
   const client = createClient({ chain: studio, account: signer.address as Address, provider: signer.provider });
+  // Studio v0.123: the fee quote goes with the call (lib/fees.ts); the wallet shows it on top of any value.
+  const fees = await quoteFees(client);
   const hash = await client.writeContract({
     address: address as Address,
     functionName: call.fn,
     args: call.args,
     value: call.value ?? 0n,
+    fees,
   });
   if (typeof hash !== "string" || !hash.startsWith("0x")) throw new Error("The wallet returned no transaction hash.");
   return hash;
@@ -712,7 +877,7 @@ export function returnedAtto(s: TxStatus | null): string {
 }
 
 const MONEY_KEYS = ["returned", "refunded", "bond_paid", "bond_returned", "paid", "released", "to_maker", "to_buyer"];
-const SETTLED: unknown[] = ["accepted", "declined", "cancelled"];
+const SETTLED: unknown[] = ["released", "settled", "judged", "reclaimed", "declined", "cancelled"];
 
 /** True when GEN moves to or from somebody because of this call, so balances are watched afterwards. */
 export function movesMoney(s: TxStatus): boolean {
@@ -720,6 +885,24 @@ export function movesMoney(s: TxStatus): boolean {
   if (!r) return false;
   if (MONEY_KEYS.some((k) => k in r && atto(r[k]) !== "0")) return true;
   return r.ok === true && SETTLED.includes(r.status);
+}
+
+export type DisputeOutcome =
+  /** the page was read and the order is judged */
+  | { kind: "judged"; verdict: Verdict; mask: string; toMakerAtto: string; toBuyerAtto: string }
+  /** nothing was read or taken: no model could be reached, or the page could not be fetched (fetchFailures counts those) */
+  | { kind: "not_read"; reason: string; fetchFailures: number }
+  | { kind: "unknown" };
+
+/** dispute() answers in its JSON return: the verdict, or ok:false when nothing was read and nothing taken. */
+export function disputeOutcome(s: TxStatus | null): DisputeOutcome {
+  if (!stored(s)) return { kind: "unknown" };
+  const r = s.result;
+  if (!r) return { kind: "unknown" };
+  if (r.ok === true && VERDICTS.includes(str(r.verdict) as Verdict))
+    return { kind: "judged", verdict: str(r.verdict) as Verdict, mask: str(r.delivery_mask), toMakerAtto: atto(r.to_maker), toBuyerAtto: atto(r.to_buyer) };
+  if (r.ok === false) return { kind: "not_read", reason: stripTag(str(r.reason)), fetchFailures: num(r.fetch_failures) };
+  return { kind: "unknown" };
 }
 
 /**
@@ -747,7 +930,8 @@ export async function deploy(code: string): Promise<string> {
   if (chainId !== CHAIN_ID) throw new Error(WRONG_CHAIN(chainId));
   const client = createClient({ chain: studio, account: signer.address as Address, provider: signer.provider });
   // The contract's constructor takes no arguments.
-  const hash = await client.deployContract({ code, args: [], leaderOnly: false });
+  const fees = await quoteFees(client);
+  const hash = await client.deployContract({ code, args: [], leaderOnly: false, fees });
   if (typeof hash !== "string" || !hash.startsWith("0x")) throw new Error("The wallet returned no transaction hash.");
   return hash;
 }

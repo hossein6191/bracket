@@ -9,7 +9,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, CircleSlash, Copy as CopyIcon, HelpCircle, Layers, Lock, ShieldCheck, Snowflake } from "lucide-react";
 
-import { cardPath, orderPath, type Card, type Order, type OrderStatus, type Outcome, type Tier } from "@/lib/chain";
+import { cardPath, isLive, orderPath, type Card, type Order, type OrderStatus, type Outcome, type Tier } from "@/lib/chain";
 import { gen, orderName, when } from "@/lib/format";
 import { flagWords, outcomeLabel, sentence, standingLabel, statusLabel } from "@/lib/words";
 import { cn } from "@/lib/utils";
@@ -44,7 +44,12 @@ export function OutcomeBadge({ outcome, className }: { outcome: Outcome; classNa
 }
 
 export function StatusBadge({ status, className }: { status: OrderStatus; className?: string }) {
-  const style = status === "booked" ? "border-brand/40 bg-brand/10 text-brand" : status === "accepted" ? GOOD : QUIET;
+  const style =
+    status === "booked" || status === "accepted" || status === "delivered"
+      ? "border-brand/40 bg-brand/10 text-brand"
+      : status === "released" || status === "settled" || status === "judged"
+        ? GOOD
+        : QUIET;
   return <span className={cn(pill, style, className)}>{statusLabel(status)}</span>;
 }
 
@@ -191,27 +196,40 @@ export function CardTile({ card, mine }: { card: Card; mine?: boolean }) {
   );
 }
 
-/** True once a booked order's price went back to its buyer (declined or cancelled). */
-const priceWentBack = (o: Order) => o.status === "declined" || o.status === "cancelled";
+/** True once an order has ended and its escrow left the contract. */
+const ended = (o: Order) => !isLive(o) && o.outcome === "exact";
 
 /**
- * Everything that came back to the buyer, in atto. The contract keeps an order's quote-time
- * refund and price as they were, so a declined or cancelled order adds the price that left escrow.
+ * Everything that came back to the buyer, in atto: the quote-time refund, plus the share of the
+ * escrow an ended order sent back (to_buyer: a decline, a cancel, a reclaim or a verdict).
  */
-const returnedToBuyer = (o: Order): string =>
-  priceWentBack(o) ? (BigInt(o.refundedAtto || "0") + BigInt(o.priceAtto || "0")).toString() : o.refundedAtto;
+const returnedToBuyer = (o: Order): string => (ended(o) ? (BigInt(o.refundedAtto || "0") + BigInt(o.toBuyerAtto || "0")).toString() : o.refundedAtto);
+
+/** Where the maker's stake is, in a few words. */
+function stakeWhere(o: Order): string {
+  if (isLive(o)) return "Maker's stake, held";
+  if (o.stakeTo && o.stakeTo === o.buyer) return "Maker's stake, to the buyer's credit";
+  return "Maker's stake, back to the maker's credit";
+}
 
 /** Where an order's money went, as a row of figures. */
 export function MoneyRow({ order, className }: { order: Order; className?: string }) {
-  const priceLabel = order.status === "accepted" ? "Paid to the maker" : priceWentBack(order) ? "Escrow returned to the buyer" : "Price in escrow";
+  const priceCell: [string, string, string] = isLive(order)
+    ? ["Price in escrow", order.priceAtto, order.priceAtto !== "0" ? "text-foreground" : "text-muted-foreground"]
+    : ended(order)
+      ? ["Paid to the maker", order.toMakerAtto, order.toMakerAtto !== "0" ? "text-keeps" : "text-muted-foreground"]
+      : ["Price held", "0", "text-muted-foreground"];
   const cells: [string, string, string][] = [
-    [priceLabel, order.priceAtto, order.priceAtto !== "0" ? "text-foreground" : "text-muted-foreground"],
-    [priceWentBack(order) ? "Returned to the buyer in all" : "Returned to the buyer", returnedToBuyer(order), "text-foreground"],
-    ["Paid from the maker's bond", order.bondPaidAtto, order.bondPaidAtto !== "0" ? "text-gold" : "text-muted-foreground"],
+    priceCell,
+    [ended(order) && order.toBuyerAtto !== "0" ? "Returned to the buyer in all" : "Returned to the buyer", returnedToBuyer(order), "text-foreground"],
   ];
+  if (order.bondPaidAtto !== "0") cells.push(["Paid from the maker's bond", order.bondPaidAtto, "text-gold"]);
+  if (order.stakeAtto !== "0") cells.push([stakeWhere(order), order.stakeAtto, "text-foreground"]);
+  if (order.disputeBondAtto !== "0")
+    cells.push([order.bondTo && order.bondTo === order.maker ? "Dispute bond, to the maker's credit" : "Dispute bond, back to the buyer's credit", order.disputeBondAtto, "text-foreground"]);
   if (order.paidAtto !== "0") cells.unshift(["Sent with the brief", order.paidAtto, "text-foreground"]);
   return (
-    <dl className={cn("cells text-xs sm:grid-cols-2", cells.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3", className)}>
+    <dl className={cn("cells text-xs sm:grid-cols-2", cells.length >= 4 ? "lg:grid-cols-4" : "lg:grid-cols-3", className)}>
       {cells.map(([label, value, tone]) => (
         <div key={label} className="p-3">
           <dt className="text-muted-foreground">{label}</dt>

@@ -46,8 +46,8 @@ export const GUIDES: { href: string; match: (path: string) => boolean; guide: Gu
       steps: [
         ["Read the brief and the result", "The brief is stored exactly as it was judged (plain punctuation, one line, single spaces), with the tier marks the validators agreed on."],
         ["Follow the money", "What was sent, what the tier costs, what came back, and anything paid from the maker's bond."],
-        ["If you are the buyer", "While the order is booked you may cancel it and take the price back from escrow."],
-        ["If you are the maker", "Accept a booked order to be paid from escrow, or decline it to send the price back."],
+        ["If you are the buyer", "While the order is booked you may cancel it. Once the work is delivered, release it or dispute it inside the 15-minute review window; if nothing arrives in 30 minutes, reclaim it."],
+        ["If you are the maker", "Accept a booked order, staking a tenth of the price from credit, then deliver one page within 30 minutes; or decline it to send the price back."],
       ],
     },
   },
@@ -78,7 +78,7 @@ export const GUIDES: { href: string; match: (path: string) => boolean; guide: Gu
       steps: [
         ["Connect a wallet", "This page lists by address, so it needs to know yours. Reading still costs nothing."],
         ["Read your own briefs", "Each row shows the outcome, the price and what came back. A booked one can be cancelled from its page."],
-        ["Read your cards' orders", "If you published a card, the booked orders on it wait for you to accept or decline."],
+        ["Read your cards' orders", "If you published a card, the orders on it wait for you to accept, deliver or decline."],
         ["Open an order", "Press a row for the whole story and the buttons that apply to you."],
       ],
     },

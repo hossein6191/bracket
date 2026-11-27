@@ -11,6 +11,7 @@ import { ArrowRight, PenLine, Undo2, X } from "lucide-react";
 
 import { StandingBadge } from "@/components/bracket";
 import { CardForm } from "@/components/card-form";
+import { CreditBox } from "@/components/credit-box";
 import { BlockSkeleton, ReadBlock, ReadError } from "@/components/read-state";
 import { SectionHelp } from "@/components/section-help";
 import { TxBlock } from "@/components/tx-block";
@@ -71,7 +72,7 @@ export default function PublishPage({ searchParams }: { searchParams: Promise<{ 
         <h1 className="text-3xl font-bold tracking-tight">{formCard ? `Revise ${formCard.id}` : "Publish a card"}</h1>
         <p className="text-muted-foreground">
           Write your price list once. After that every stranger&apos;s brief is priced from your words, without you being there, and
-          you only accept or decline the orders that are booked.
+          you only accept the orders that are booked (with a stake from your credit), deliver each one as a page, or decline it.
         </p>
       </div>
 
@@ -125,6 +126,18 @@ export default function PublishPage({ searchParams }: { searchParams: Promise<{ 
             />
           </>
         )}
+      </section>
+
+      <section className={cn(box, "space-y-3")} aria-labelledby="credit-title">
+        <h2 id="credit-title" className="text-lg font-semibold">
+          Credit for your stakes
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Accepting an order stakes a tenth of its price (at least 0.01 GEN) from your credit here. The stake comes back when the work is
+          released, settled or judged delivered, and goes to the buyer when nothing is delivered in time or a dispute finds the page does not
+          deliver.
+        </p>
+        <CreditBox />
       </section>
 
       <section className={cn(box, "space-y-4")} aria-labelledby="mine-title">

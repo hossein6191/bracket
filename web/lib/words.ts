@@ -53,7 +53,17 @@ export function statusLabel(s: OrderStatus): string {
     case "booked":
       return "Booked, in escrow";
     case "accepted":
-      return "Accepted, maker paid";
+      return "Accepted, work due";
+    case "delivered":
+      return "Delivered, in review";
+    case "released":
+      return "Released, maker paid";
+    case "settled":
+      return "Settled, maker paid";
+    case "judged":
+      return "Judged";
+    case "reclaimed":
+      return "Reclaimed by the buyer";
     case "declined":
       return "Declined, buyer refunded";
     case "cancelled":
@@ -95,10 +105,23 @@ export function nextMove(o: Order, viewer: Viewer): string {
       if (viewer === "buyer")
         return `Next: the maker accepts or declines. Until then ${gen(o.priceAtto)} waits in escrow, and you may cancel and take it back with one signature, in under a minute.`;
       if (viewer === "maker")
-        return `Next: you. Accept and ${gen(o.priceAtto)} is paid to you; decline and it goes back to the buyer. Either takes one signature and under a minute.`;
+        return `Next: you. Accept, staking a tenth of the price from your credit, and the work is due within 30 minutes; ${gen(o.priceAtto)} is paid to you once it is delivered and released, settled or judged delivered. Decline and it goes back to the buyer.`;
       return `Next: the maker accepts or declines, or the buyer cancels. Until then ${gen(o.priceAtto)} waits in escrow.`;
     case "accepted":
-      return `Finished. The maker accepted${o.settledAt ? " on " + when(o.settledAt) : ""} and was paid ${gen(o.priceAtto)} from escrow. Nobody has anything left to do here.`;
+      return viewer === "maker"
+        ? `Next: you. Deliver the page that holds the work before the deadline, or decline. ${gen(o.priceAtto)} waits in escrow.`
+        : `Next: the maker delivers the work as one page, before the deadline. ${gen(o.priceAtto)} waits in escrow.`;
+    case "delivered":
+      return viewer === "buyer"
+        ? `Next: you. Read the page, then release ${gen(o.priceAtto)} to the maker or dispute it before the review window ends.`
+        : `Next: the buyer releases or disputes inside the review window; after it, anybody may settle and the maker is paid.`;
+    case "released":
+    case "settled":
+      return `Finished. The maker was paid ${gen(o.toMakerAtto !== "0" ? o.toMakerAtto : o.priceAtto)} from escrow${o.settledAt ? " on " + when(o.settledAt) : ""}. Nobody has anything left to do here.`;
+    case "judged":
+      return `Finished. A dispute was read and judged ${o.verdict.replace("_", " ")}${o.settledAt ? " on " + when(o.settledAt) : ""}. Nobody has anything left to do here.`;
+    case "reclaimed":
+      return `Finished. Nothing was delivered in time, so the buyer took back ${gen(o.priceAtto)} and the maker's stake. Nobody has anything left to do here.`;
     case "declined":
       return `Finished. The maker declined${o.settledAt ? " on " + when(o.settledAt) : ""} and ${gen(o.priceAtto)} went back to the buyer. Nobody has anything left to do here.`;
     case "cancelled":
@@ -135,4 +158,4 @@ export function statWords(key: string): string {
 
 /** True when a stats key names an amount of atto and not a count. */
 export const statIsMoney = (key: string, value: string): boolean =>
-  /escrow|bond|paid|refund|volume|held|atto/i.test(key) || value.length > 15;
+  /escrow|bond|paid|refund|volume|held|credit|stake|atto/i.test(key) || value.length > 15;

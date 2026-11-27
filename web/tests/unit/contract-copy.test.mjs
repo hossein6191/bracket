@@ -14,8 +14,8 @@ import { SERVED, SOURCE, compare } from "../../tools/sync-contract.mjs";
 test("public/contracts/bracket.py exists and is a GenLayer contract", () => {
   assert.equal(existsSync(SERVED), true);
   const text = readFileSync(SERVED, "utf8");
-  assert.match(text, /^# \{ "Depends": "py-genlayer:/);
-  assert.match(text, /class \w+\(gl\.Contract\)/);
+  assert.match(text, /^(# v[\d.]+\n)?# \{ "Depends": "py-genlayer:/);
+  assert.match(text, /class \w+\(gl\.(contract\.)?Contract\)/);
 });
 
 test("the served copy is identical to the repository's bracket.py", { skip: !existsSync(SOURCE) && "the repository's contract is not beside this site" }, () => {

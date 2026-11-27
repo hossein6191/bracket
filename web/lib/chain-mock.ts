@@ -163,6 +163,14 @@ type RefusalRec = { seq: number; by: string; card: string; reason: string; at: n
 type OrderRec = {
   n: number; card: number; buyer: string; maker: string; brief: string; digest: string; outcome: string; mask: string;
   tier: number; price: bigint; paid: bigint; refunded: bigint; bondPaid: bigint; status: string; line: string; at: number; settledAt: number;
+  stake: bigint; acceptedAt: number; deliverBy: number; url: string; deliveredAt: number; reviewUntil: number; disputeBond: bigint;
+  reason: string; verdict: string; deliveryMask: string; pageFp: string; fetchFailures: number; toMaker: bigint; toBuyer: bigint;
+  stakeTo: string; bondTo: string; settledBy: string;
+};
+/** Fresh delivery fields for an order the quote just made. */
+const NO_DELIVERY = {
+  stake: 0n, acceptedAt: 0, deliverBy: 0, url: "", deliveredAt: 0, reviewUntil: 0, disputeBond: 0n, reason: "", verdict: "",
+  deliveryMask: "", pageFp: "", fetchFailures: 0, toMaker: 0n, toBuyer: 0n, stakeTo: "", bondTo: "", settledBy: "",
 };
 type Row = Record<string, unknown>;
 
@@ -196,6 +204,10 @@ const orderRow = (o: OrderRec): Row => ({
   order: "O" + o.n, card: "C" + o.card, buyer: o.buyer, maker: o.maker, brief: o.brief, brief_digest: o.digest, outcome: o.outcome,
   mask: o.mask, tier: o.tier, price: o.price.toString(), paid: o.paid.toString(), refunded: o.refunded.toString(),
   bond_paid: o.bondPaid.toString(), status: o.status, line: o.line, at: o.at, settled_at: o.settledAt,
+  stake: o.stake.toString(), accepted_at: o.acceptedAt, deliver_by: o.deliverBy, url: o.url, delivered_at: o.deliveredAt,
+  review_until: o.reviewUntil, dispute_bond: o.disputeBond.toString(), reason: o.reason, verdict: o.verdict,
+  delivery_mask: o.deliveryMask, page_fp: o.pageFp, fetch_failures: o.fetchFailures, to_maker: o.toMaker.toString(),
+  to_buyer: o.toBuyer.toString(), stake_to: o.stakeTo, bond_to: o.bondTo, settled_by: o.settledBy,
 });
 
 /**
@@ -462,7 +474,7 @@ async function quote(c: Ctx, cardRaw: string, brief: string): Promise<Row> {
   const line = lineFor(card, r, mask, refunded);
   orders.set(n, {
     n, card: card.n, buyer: c.sender, maker: card.maker, brief: text, digest, outcome: r.outcome, mask, tier: r.tier, price, paid: c.value,
-    refunded, bondPaid, status, line, at: c.now, settledAt: r.outcome === "exact" ? 0 : c.now,
+    refunded, bondPaid, status, line, at: c.now, settledAt: r.outcome === "exact" ? 0 : c.now, ...NO_DELIVERY,
   });
   card.quoted.set(digest, orderId);
   card.orders.push(n);
@@ -472,6 +484,7 @@ async function quote(c: Ctx, cardRaw: string, brief: string): Promise<Row> {
   if (r.outcome === "exact") {
     card.booked += 1;
     add("held_escrow", price);
+    add("live", 1);
   }
   if (r.outcome === "ambiguous") {
     card.frozen = true;
@@ -490,23 +503,165 @@ async function quote(c: Ctx, cardRaw: string, brief: string): Promise<Row> {
   };
 }
 
-/** accept, decline and cancel: one booked order leaves escrow, to the maker or back to the buyer. */
-async function settle(c: Ctx, orderRaw: string, how: "accepted" | "declined" | "cancelled"): Promise<Row> {
-  const o = orders.get(orderNumber(String(orderRaw).trim())) ?? fail("no order " + orderWord(orderRaw));
-  const id = "O" + o.n;
-  if (o.status !== "booked") fail(`${id} is ${o.status}, not booked; nothing is held on it`);
-  if (how === "cancelled" && c.sender !== o.buyer) fail(`only the buyer who placed ${id} may cancel it`);
-  if (how !== "cancelled" && c.sender !== o.maker) fail(`only the maker of C${o.card} may ${how === "accepted" ? "accept" : "decline"} ${id}`);
-  o.status = how;
+// ---- delivery: the same windows, stakes and settlements as the contract ----
+
+const DELIVER_WINDOW = 1800;
+const REVIEW_WINDOW = 900;
+const STAKE_SHARE = 10n;
+const MIN_STAKE = GEN / 100n;
+const stakeOf = (price: bigint) => (price / STAKE_SHARE > MIN_STAKE ? price / STAKE_SHARE : MIN_STAKE);
+const creditBook = new Map<string, bigint>();
+const creditOf = (a: string) => creditBook.get(a.toLowerCase()) ?? 0n;
+const addCredit = (a: string, by: bigint) => {
+  creditBook.set(a.toLowerCase(), creditOf(a) + by);
+  add("credit_total", by);
+};
+
+function orderIn(raw: string, statuses: string[]): OrderRec {
+  const o = orders.get(orderNumber(String(raw).trim())) ?? fail("no order " + orderWord(raw));
+  if (!statuses.includes(o.status)) fail(`O${o.n} is ${o.status}; this call needs an order that is ${statuses.join(" or ")}`);
+  return o;
+}
+
+/** End a live order: the escrow split as given, a stake handed back to the maker's credit. */
+function finish(c: Ctx, o: OrderRec, status: string, toMaker: bigint, toBuyer: bigint, by: string, stakeBack: bigint): Row {
+  if (stakeBack > 0n) {
+    add("held_stakes", -stakeBack);
+    addCredit(o.maker, stakeBack);
+    o.stakeTo = o.maker;
+  }
+  o.status = status;
   o.settledAt = c.now;
+  o.toMaker = toMaker;
+  o.toBuyer = toBuyer;
+  o.settledBy = by;
   const card = cards.get(o.card);
   if (card && card.booked > 0) card.booked -= 1;
   add("held_escrow", -o.price);
-  add(how, 1);
-  if (how === "accepted") add("paid_to_makers", o.price);
-  const to = how === "accepted" ? o.maker : o.buyer;
-  if (o.price > 0n) credit(to, o.price);
-  return { ok: true, order: id, card: "C" + o.card, status: how, paid: o.price.toString(), to };
+  add("live", -1);
+  add(status, 1);
+  add("paid_to_makers", toMaker);
+  if (toMaker > 0n) credit(o.maker, toMaker);
+  if (toBuyer > 0n) credit(o.buyer, toBuyer);
+  return { ok: true, order: "O" + o.n, card: "C" + o.card, status, to_maker: toMaker.toString(), to_buyer: toBuyer.toString(), maker: o.maker, buyer: o.buyer };
+}
+
+function cancel(c: Ctx, raw: string): Row {
+  const o = orderIn(raw, ["booked"]);
+  if (c.sender !== o.buyer) fail(`only the buyer who placed O${o.n} may cancel it`);
+  return finish(c, o, "cancelled", 0n, o.price, "", 0n);
+}
+
+function accept(c: Ctx, raw: string): Row {
+  const o = orderIn(raw, ["booked"]);
+  if (c.sender !== o.maker) fail(`only the maker of C${o.card} may accept O${o.n}`);
+  const stake = stakeOf(o.price);
+  const held = creditOf(c.sender);
+  if (held < stake) fail(`accepting O${o.n} stakes ${stake} atto of credit and this address holds ${held}; deposit() first`);
+  creditBook.set(c.sender, held - stake);
+  add("credit_total", -stake);
+  add("held_stakes", stake);
+  o.status = "accepted";
+  o.stake = stake;
+  o.acceptedAt = c.now;
+  o.deliverBy = c.now + DELIVER_WINDOW;
+  add("accepted", 1);
+  return { ok: true, order: "O" + o.n, status: "accepted", stake: stake.toString(), deliver_by: o.deliverBy, credit: (held - stake).toString() };
+}
+
+function decline(c: Ctx, raw: string): Row {
+  const o = orderIn(raw, ["booked", "accepted"]);
+  if (c.sender !== o.maker) fail(`only the maker of C${o.card} may decline O${o.n}`);
+  return finish(c, o, "declined", 0n, o.price, "", o.stake);
+}
+
+function deliver(c: Ctx, raw: string, url: string): Row {
+  const o = orderIn(raw, ["accepted"]);
+  if (c.sender !== o.maker) fail(`only the maker of C${o.card} may deliver O${o.n}`);
+  if (c.now >= o.deliverBy) fail(`the work on O${o.n} was due by ${o.deliverBy}; the buyer may now reclaim the escrow`);
+  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]+\/[A-Za-z0-9\-._~/]+$/.test(url.trim())) fail("the delivery address names a lowercase host such as example.com, then a path");
+  o.status = "delivered";
+  o.url = url.trim();
+  o.deliveredAt = c.now;
+  o.reviewUntil = c.now + REVIEW_WINDOW;
+  add("delivered", 1);
+  return { ok: true, order: "O" + o.n, status: "delivered", url: o.url, review_until: o.reviewUntil };
+}
+
+function release(c: Ctx, raw: string): Row {
+  const o = orderIn(raw, ["delivered"]);
+  if (c.sender !== o.buyer) fail(`only the buyer who placed O${o.n} may release it`);
+  return finish(c, o, "released", o.price, 0n, "", o.stake);
+}
+
+function settleAfter(c: Ctx, raw: string): Row {
+  const o = orderIn(raw, ["delivered"]);
+  if (c.now < o.reviewUntil) fail(`the review window of O${o.n} is open for another ${o.reviewUntil - c.now} seconds`);
+  return finish(c, o, "settled", o.price, 0n, c.sender, o.stake);
+}
+
+function reclaim(c: Ctx, raw: string): Row {
+  const o = orderIn(raw, ["accepted"]);
+  if (c.sender !== o.buyer) fail(`only the buyer who placed O${o.n} may reclaim it`);
+  if (c.now < o.deliverBy) fail(`the work on O${o.n} is due for another ${o.deliverBy - c.now} seconds`);
+  add("held_stakes", -o.stake);
+  addCredit(c.sender, o.stake);
+  o.stakeTo = c.sender;
+  return finish(c, o, "reclaimed", 0n, o.price, "", 0n);
+}
+
+/** The mock reads no page: an address with "pending", "todo" or "soon" in it is not delivered, any other is. */
+function dispute(c: Ctx, raw: string, reason: string): Row {
+  const o = orderIn(raw, ["delivered"]);
+  if (c.sender !== o.buyer) fail(`only the buyer who placed O${o.n} may dispute it`);
+  if (c.now >= o.reviewUntil) fail(`the review window of O${o.n} closed at ${o.reviewUntil}; anybody may now settle it`);
+  const note = tidy(reason);
+  const problem = textProblem(note, 10, 280, "the reason");
+  if (problem) fail(problem);
+  const bond = stakeOf(o.price);
+  const held = creditOf(c.sender);
+  if (held < bond) fail(`a dispute on O${o.n} stakes ${bond} atto of credit and this address holds ${held}; deposit() first`);
+  const bad = /pending|todo|soon/i.test(o.url);
+  const mark = bad ? "NN" : "DD";
+  const verdict = bad ? "not_delivered" : "delivered";
+  o.reason = note;
+  o.disputeBond = bond;
+  o.verdict = verdict;
+  o.deliveryMask = mark;
+  o.pageFp = "0".repeat(64);
+  const stake = o.stake;
+  add("held_stakes", -stake);
+  let toMaker = 0n;
+  let toBuyer = 0n;
+  if (verdict === "delivered") {
+    addCredit(c.sender, -bond);
+    addCredit(o.maker, stake + bond);
+    o.stakeTo = o.maker;
+    o.bondTo = o.maker;
+    toMaker = o.price;
+  } else {
+    addCredit(c.sender, stake);
+    o.stakeTo = c.sender;
+    o.bondTo = c.sender;
+    toBuyer = o.price;
+  }
+  add("judged_" + verdict, 1);
+  return { ...finish(c, o, "judged", toMaker, toBuyer, "", 0n), verdict, delivery_mask: mark, page_fp: o.pageFp, dispute_bond: bond.toString(), stake: stake.toString() };
+}
+
+function deposit(c: Ctx): Row {
+  if (c.value < 1n) return refuse(c, "", "a deposit is sent with a value greater than zero");
+  addCredit(c.sender, c.value);
+  return { ok: true, credit: creditOf(c.sender).toString(), added: c.value.toString() };
+}
+
+function withdraw(c: Ctx): Row {
+  const amount = creditOf(c.sender);
+  if (amount < 1n) fail("this address holds no credit");
+  creditBook.set(c.sender, 0n);
+  add("credit_total", -amount);
+  credit(c.sender, amount);
+  return { ok: true, paid: amount.toString(), to: c.sender };
 }
 
 async function run(fn: WriteFn, args: (string | number)[], c: Ctx): Promise<Row> {
@@ -514,9 +669,16 @@ async function run(fn: WriteFn, args: (string | number)[], c: Ctx): Promise<Row>
   switch (fn) {
     case "publish_card": return publishCard(c, a[0], a[1], a[2] ?? "");
     case "quote": return quote(c, a[0], a[1] ?? "");
-    case "accept": return settle(c, a[0], "accepted");
-    case "decline": return settle(c, a[0], "declined");
-    case "cancel": return settle(c, a[0], "cancelled");
+    case "accept": return accept(c, a[0]);
+    case "decline": return decline(c, a[0]);
+    case "cancel": return cancel(c, a[0]);
+    case "deliver": return deliver(c, a[0], a[1] ?? "");
+    case "release": return release(c, a[0]);
+    case "dispute": return dispute(c, a[0], a[1] ?? "");
+    case "settle": return settleAfter(c, a[0]);
+    case "reclaim": return reclaim(c, a[0]);
+    case "deposit": return deposit(c);
+    case "withdraw": return withdraw(c);
     case "revise_card": return reviseCard(c, a[0], a[1], a[2], a[3] ?? "");
     case "close_card": return closeCard(c, a[0]);
   }
@@ -558,7 +720,10 @@ async function seed(): Promise<void> {
 
   // C1: one order priced and accepted, one brief outside the card, one priced and waiting for the maker.
   await ask(OTHER_BUYER, "C1", SEEDED_BRIEFS.hostel, t0 - 5 * DAY + 2 * HOUR);
-  await settle({ sender: TRANSLATOR_AT, value: 0n, now: t0 - 5 * DAY + 5 * HOUR }, "O1", "accepted");
+  addCredit(TRANSLATOR_AT, GEN);
+  accept({ sender: TRANSLATOR_AT, value: 0n, now: t0 - 5 * DAY + 5 * HOUR }, "O1");
+  deliver({ sender: TRANSLATOR_AT, value: 0n, now: t0 - 5 * DAY + 6 * HOUR }, "O1", "https://example.com/work/cover-letter-es");
+  release({ sender: OTHER_BUYER, value: 0n, now: t0 - 5 * DAY + 7 * HOUR }, "O1");
   await ask(OTHER_BUYER, "C1", SEEDED_BRIEFS.conference, t0 - 4 * DAY);
   await ask(BUYER, "C1", SEEDED_BRIEFS.agreement, t0 - 3 * HOUR);
   // C3, a ladder: one lesson is covered by every tier and the narrowest sets the price; a vague brief fixes nothing.
@@ -608,14 +773,15 @@ export async function view(fn: string, args: (string | number)[]): Promise<unkno
       const want = asked < 1 || asked > PAGE ? PAGE : asked;
       return JSON.stringify(newest([...orders.keys()], want).map((n) => orderRow(orders.get(n)!)));
     }
+    case "credit_of":
+      return JSON.stringify({ address: (a[0] ?? "").toLowerCase(), credit: creditOf(a[0] ?? "").toString() });
     case "refusals":
       return JSON.stringify(refusalRing.filter(Boolean).sort((x, y) => y.seq - x.seq));
     case "stats": {
-      const names = ["exact", "outside", "ambiguous", "unclear", "accepted", "declined", "cancelled", "open_cards", "frozen_cards", "flags", "revisions"];
-      const out: Row = { cards: cardCount, orders: orderCount, refusals: refusalCount };
+      const names = ["exact", "outside", "ambiguous", "unclear", "accepted", "delivered", "released", "settled", "judged", "reclaimed", "declined", "cancelled", "live", "open_cards", "frozen_cards", "flags", "revisions"];
+      const out: Row = { cards: cardCount, orders: orderCount, refusals: refusalCount, now: clockNow() };
       for (const name of names) out[name] = Number(count(name));
-      out.booked = Number(count("exact") - count("accepted") - count("declined") - count("cancelled"));
-      for (const name of ["held_bonds", "held_escrow", "paid_to_makers", "bond_paid_out"]) out[name] = count(name).toString();
+      for (const name of ["held_bonds", "held_escrow", "held_stakes", "credit_total", "paid_to_makers", "bond_paid_out"]) out[name] = count(name).toString();
       return JSON.stringify(out);
     }
     case "rule":

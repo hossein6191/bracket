@@ -42,12 +42,15 @@ import {
   readCard,
   readOrder,
   readOrdersOf,
+  isLive,
   type Card,
   type Order,
   type QuoteOutcome,
   type ReadResult,
 } from "@/lib/chain";
 import { briefsFor } from "@/lib/examples";
+import { demoBrief, demoRef } from "@/lib/demo-maker";
+import { useDemoStatus } from "@/components/use-demo";
 import { rememberQuoteTx } from "@/lib/tx-memory";
 import { gen, genText, orderName, when } from "@/lib/format";
 import { siteRegister } from "@/lib/register";
@@ -69,11 +72,11 @@ async function readLatestOrders(card: string, booked: number): Promise<ReadResul
   const got = await readEach(ids.data.slice(0, LATEST), (id) => readOrder(id), 3);
   const rows = got.flatMap((r) => (r.status === "fulfilled" && r.value.data ? [r.value.data] : []));
   const older: Order[] = [];
-  let found = rows.filter((o) => o.status === "booked").length;
+  let found = rows.filter(isLive).length;
   for (let i = LATEST; found < booked && i < ids.data.length && i < LATEST + HUNT; i += LATEST) {
     const more = await readEach(ids.data.slice(i, Math.min(i + LATEST, LATEST + HUNT)), (id) => readOrder(id), 3);
     for (const r of more) {
-      if (r.status === "fulfilled" && r.value.data?.status === "booked") {
+      if (r.status === "fulfilled" && r.value.data && isLive(r.value.data)) {
         older.push(r.value.data);
         found++;
       }
@@ -379,6 +382,7 @@ function QuoteBox({ card: c, onDone }: { card: Card; onDone: () => void }) {
             </div>
             <Suggest label="Briefs written for this card" options={suggestions} onPick={setBrief} disabled={running} />
           </div>
+          <DemoCardNote card={c} disabled={running} onPick={setBrief} />
 
           <div className="space-y-2 rounded-xl border bg-background/50 p-4 text-sm">
             <p className="font-medium">
@@ -528,6 +532,40 @@ function QuoteResult({ outcome, card: c, sent, onAgain }: { outcome: QuoteOutcom
           Write another brief
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** On the demo maker's cards: how one wallet walks the whole delivery track, and the brief its pages were written for. */
+function DemoCardNote({ card: c, disabled, onPick }: { card: Card; disabled: boolean; onPick: (brief: string) => void }) {
+  const demo = useDemoStatus();
+  if (!demo?.online || c.maker !== demo.bot) return null;
+  if (c.id !== demo.cards.translation)
+    return (
+      <p className="rounded-xl border border-brand-secondary/40 bg-brand-secondary/[0.05] p-3 text-xs text-muted-foreground">
+        This card belongs to the demo maker, a throwaway account this site runs. Quote on it to see a ladder price a brief; the demo maker
+        accepts and delivers only on its translation card,{" "}
+        <Link href={cardPath(demo.cards.translation)} className="font-mono text-brand underline-offset-4 hover:underline">
+          {demo.cards.translation}
+        </Link>
+        .
+      </p>
+    );
+  return (
+    <div className="space-y-2 rounded-xl border border-brand-secondary/40 bg-brand-secondary/[0.05] p-3 text-xs text-muted-foreground">
+      <p>
+        <span className="font-medium text-foreground">This card belongs to the demo maker,</span> a throwaway account this site runs, so one
+        wallet can walk the whole delivery track: quote with the brief below, then on the order page ask the demo maker to accept and to
+        deliver one of its pages, and release or dispute. The brief carries a fresh reference, because a brief is judged once on a card.
+      </p>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onPick(demoBrief(demoRef(Math.random())))}
+        className="font-mono text-[11px] text-brand-secondary underline-offset-4 hover:underline disabled:opacity-50"
+      >
+        + The thank-you note the demo pages were written for
+      </button>
     </div>
   );
 }

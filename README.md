@@ -151,7 +151,27 @@ the shelf at once, before its stake is withdrawn.
 
 ## The site
 
-The site is in `web/`. It reads the deployed contract and signs with a browser wallet.
+The site is in `web/`, live at <https://bracket-beta-two.vercel.app>. It reads the version 2 register and signs with a
+browser wallet through genlayer-js 2.0.0, quoting the fee with `estimateTransactionFees()` before every write and
+reading a transaction as done only once it is `FINALIZED` with its execution result.
+
+An order page follows the whole delivery track: booked, accepted (a countdown to the delivery deadline), delivered (a
+link to the page and a countdown to the end of the review window, with release, or a dispute with a reason and the
+bond taken from credit), and the end of the order (the verdict receipt with its two readings and who got what, or the
+settlement, the reclaim, the decline). Every waiting moment says what is happening, how long it takes, whether you
+must act, whether you can leave, and where the money is. Countdowns run on the chain's clock (`stats().now`). A credit
+box deposits and withdraws the credit that stakes and bonds come from.
+
+**The demo maker.** So that one wallet can walk the track alone, the site runs a throwaway maker account on the
+server (`DEMO_MAKER_KEY`). It keeps two cards open on the register: "English to Spanish translation" (1, 2 and 3
+GEN, tiers meant not to overlap) and "Editing of English text, light to heavy" (a ladder at 0.5, 1.5 and 3 GEN),
+and keeps its own credit topped up. On its translation card a buyer can ask it, from the order page, to accept, and
+then to deliver one of three pages pinned to a commit of this repository: the thank-you note translated into Spanish
+(a dispute should find it `delivered`), the same note with its translation "coming soon", and the note translated
+into Persian instead of Spanish (both should be `not_delivered`). The card page offers the brief those pages were
+written for, with a fresh reference, because a brief is judged once on a card. The demo maker signs nothing a
+visitor typed: its routes take an order id and a page id. `GET /api/demo/status` says whether it is online, on
+which register and with which cards.
 
 ## Running the tests
 
@@ -177,6 +197,13 @@ tally, fee and balance change, and reads the deployed code back to compare it wi
 ```
 npm ci
 COMMIT=<sha> node tests/on_chain/smoke.mjs
+```
+
+The site's own tests run with no network: the delivery track's words per stage, viewer and clock, the demo maker's
+rules and pages, the fee quote, the RPC helpers, and the served contract being the repository's byte for byte.
+
+```
+cd web && npm ci && npm run test:site && npm run typecheck && npm run lint
 ```
 
 ## Layout

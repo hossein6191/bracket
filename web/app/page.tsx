@@ -10,7 +10,7 @@ const FIVE: [string, string][] = [
   ["You type a brief", "What you need, in your own words. You send the price of the dearest tier with it."],
   ["The validators read the card", "Each asks which tiers cover your whole brief, twice, with the tiers lettered in two different orders."],
   ["You pay the tier that covers it", "Its price stays in escrow for the maker. The rest comes back in the same transaction."],
-  ["The maker accepts, or you cancel", "Accept pays the maker from escrow. Until then you may cancel and take the price back."],
+  ["The work is delivered and judged", "The maker accepts with a stake and delivers one page. You release it, or dispute it and the validators read the page against the tier you booked."],
 ];
 
 const OUTCOMES: [string, Outcome, string][] = [
@@ -31,7 +31,7 @@ const WHY: [string, string][] = [
   ],
   [
     "What the maker does",
-    "Publishes the card and can then walk away: prices are fixed without them. A booked order waits for the maker to accept it, which pays them from escrow, or to decline it. A frozen card needs a revised one, which keeps what is left of the bond; closing a card returns it.",
+    "Publishes the card and can then walk away: prices are fixed without them. A booked order waits for the maker to accept it, staking a tenth of the price from credit, and to deliver the work as one page within 30 minutes; the price is paid once the buyer releases it, the review window passes or a dispute finds it delivered. A frozen card needs a revised one, which keeps what is left of the bond; closing a card returns it.",
   ],
 ];
 
@@ -111,9 +111,10 @@ export default function HomePage() {
       <section className="rounded-2xl border border-gold/30 bg-card p-5 text-sm shadow-[inset_3px_0_0_var(--gold)] sm:p-6">
         <h2 className="font-semibold text-gold">The limit, said plainly</h2>
         <p className="mt-1 text-foreground/85 text-pretty">
-          Bracket fixes a price before any work exists; it never judges delivery. Accepting an order pays the maker from escrow,
-          and whether the translation, the drawing or the lesson then arrives is between the two of you, as it is with any
-          deposit. The agreement is also only as good as the wording: a card with vague tiers will often come back with no price
+          Bracket fixes a price before any work exists, and on a dispute it reads one delivery page against the tier that was
+          booked: whether the page delivers what the tier promises for the brief, not whether the work is any good beyond that. A
+          page the validators cannot read as text (an image, a PDF) delivered nothing, and the maker chooses the page, so ask for a
+          commit-pinned address. The agreement is also only as good as the wording: a card with vague tiers will often come back with no price
           fixed, and that is the card being read honestly.
         </p>
       </section>

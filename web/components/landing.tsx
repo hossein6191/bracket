@@ -14,7 +14,7 @@ import { BookOpenText } from "lucide-react";
 import { LadderBadge, MoneyRow, OutcomeBadge, TierList } from "@/components/bracket";
 import { LiquidButton } from "@/components/ui/liquid-glass-button";
 import { ShinyButton } from "@/components/ui/shiny-button";
-import { LIMITS, type Order, type Outcome, type Tier } from "@/lib/chain";
+import { LIMITS, mapOrder, type Order, type Outcome, type Tier } from "@/lib/chain";
 import { COPYWRITER, type ExampleBrief } from "@/lib/examples";
 import { gen, toAtto } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -60,6 +60,7 @@ function exampleOrder(b: ExampleBrief): Order {
   const tier = outcome === "exact" ? c[0] : 0;
   const price = tier ? BigInt(TIERS[tier - 1].priceAtto) : 0n;
   return {
+    ...mapOrder({}),
     id: "",
     card: "",
     buyer: "",

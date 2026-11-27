@@ -125,7 +125,8 @@ const HELP: Record<string, Help> = {
     what: "Every amount this order moved.",
     steps: [
       "Sent is what the buyer paid in: the card's dearest tier.",
-      "Price is what stays in escrow for the maker while the order is booked.",
+      "Price is what stays in escrow while the order is booked, accepted or delivered; once it ends, what was paid to the maker.",
+      "Stake and dispute bond move between credits on the contract; withdraw credit whenever nothing needs it.",
       "Returned went back to the buyer in the same transaction.",
       "From the bond is the extra a buyer is paid when the card covered the brief twice.",
     ],
@@ -136,8 +137,9 @@ const HELP: Record<string, Help> = {
     steps: [
       "A booked order holds its price in escrow.",
       "The buyer may cancel it and take the price back.",
-      "The maker may accept it and be paid, or decline it and send the price back.",
-      "Any of these ends the order. Each takes one signature and under a minute.",
+      "The maker may accept it with a stake of a tenth of the price, then must deliver one page within 30 minutes; or decline it.",
+      "After delivery the buyer releases or disputes inside 15 minutes; a dispute is read by the validators against the booked tier.",
+      "A window that passes lets anybody settle (maker paid) or the buyer reclaim (nothing delivered). Each move takes one signature."
     ],
   },
   "publish-form": {

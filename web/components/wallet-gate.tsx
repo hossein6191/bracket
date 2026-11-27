@@ -4,7 +4,7 @@ import { Wallet, ArrowRightLeft } from "lucide-react";
 
 import { useWallet, WalletButton } from "@/components/wallet";
 import { Button } from "@/components/ui/button";
-import { CHAIN_ID, isMock } from "@/lib/chain";
+import { CHAIN_ID, FEE_NOTE, isMock } from "@/lib/chain";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,6 +24,7 @@ export function WalletGate({
   const w = useWallet();
   // Mock mode has no wallet: every signing button works against the in-memory contract.
   if (isMock) return <>{children}</>;
+  const fee = <p className="mt-2 text-xs text-muted-foreground">{FEE_NOTE}</p>;
   if (!w.address) {
     return (
       <div className={cn("flex flex-col items-start gap-3 rounded-xl border border-dashed bg-card p-4 text-sm", className)}>
@@ -51,5 +52,10 @@ export function WalletGate({
       </div>
     );
   }
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      {fee}
+    </>
+  );
 }

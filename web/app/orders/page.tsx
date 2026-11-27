@@ -27,6 +27,7 @@ import {
   readOrder,
   readOrdersBy,
   readOrdersOf,
+  isLive,
   type Card,
   type Order,
   type ReadResult,
@@ -87,8 +88,8 @@ async function readMine(address: string): Promise<ReadResult<Mine>> {
     const out = wanted.flatMap((id) => (known.has(id) ? [known.get(id)!] : []));
     const older = ids.slice(SHOWN);
     // Older booked orders the ledger already carries cost nothing.
-    for (const id of older) if (known.get(id)?.status === "booked") out.push(known.get(id)!);
-    let found = out.filter((o) => o.status === "booked").length;
+    for (const id of older) if (known.has(id) && isLive(known.get(id)!)) out.push(known.get(id)!);
+    let found = out.filter(isLive).length;
     let budget = HUNT;
     for (let i = 0; i < older.length && found < booked && budget > 0; ) {
       const chunk: string[] = [];
@@ -98,7 +99,7 @@ async function readMine(address: string): Promise<ReadResult<Mine>> {
       await readMissing(chunk);
       for (const id of chunk) {
         const o = known.get(id);
-        if (o?.status === "booked") {
+        if (o && isLive(o)) {
           out.push(o);
           found++;
         }
@@ -123,8 +124,8 @@ export default function OrdersPage() {
         <div className="space-y-1">
           <h1 className="text-3xl font-bold tracking-tight">Your orders</h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            The briefs this wallet asked, and the orders on the cards it published. A booked order is the only kind that still
-            needs somebody: the maker to accept or decline, or the buyer to cancel.
+            The briefs this wallet asked, and the orders on the cards it published. An order still needs somebody while it is
+            booked (the maker accepts or declines), accepted (the maker delivers) or delivered (the buyer releases or disputes).
           </p>
         </div>
         {me.address ? (
@@ -194,8 +195,8 @@ export default function OrdersPage() {
                 ) : (
                   <>
                     <ul className="grid gap-2">
-                      {[...d.bought.filter((o) => o.status === "booked"), ...d.bought.filter((o) => o.status !== "booked")].map((o) => (
-                        <OrderRow key={o.id} order={o} role={o.status === "booked" ? "you may cancel" : undefined} />
+                      {[...d.bought.filter(isLive), ...d.bought.filter((o) => !isLive(o))].map((o) => (
+                        <OrderRow key={o.id} order={o} role={o.status === "booked" ? "you may cancel" : o.status === "delivered" ? "waits for you" : undefined} />
                       ))}
                     </ul>
                     {d.boughtCount > d.bought.length ? (
@@ -244,8 +245,8 @@ export default function OrdersPage() {
                       <p className="text-sm text-muted-foreground">Nobody has asked your cards for a price yet. Nothing is needed from you.</p>
                     ) : (
                       <ul className="grid gap-2">
-                        {[...d.sold.filter((o) => o.status === "booked"), ...d.sold.filter((o) => o.status !== "booked")].map((o) => (
-                          <OrderRow key={o.id} order={o} role={o.status === "booked" ? "waits for you" : undefined} />
+                        {[...d.sold.filter(isLive), ...d.sold.filter((o) => !isLive(o))].map((o) => (
+                          <OrderRow key={o.id} order={o} role={o.status === "booked" || o.status === "accepted" ? "waits for you" : undefined} />
                         ))}
                       </ul>
                     )}
