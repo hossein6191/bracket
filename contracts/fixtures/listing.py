@@ -1,4 +1,5 @@
-# { "Depends": "py-genlayer:1jb45aa8ynh2a9c9xn3b7qqh8sm5q93hwfp7jqmwsfhh8jpz09h6" }
+# v0.4.0
+# { "Depends": "py-genlayer:kzybg95x1gn21dw72m7hyg0maaap04n4nx55j9yt6fkdqxtz6bz0" }
 
 """Listing: a featured shelf that a rate card keeps only while it is clean.
 
@@ -20,6 +21,11 @@ So one of the two paths is always open, and the stake is never stuck. A flag
 stays on a Bracket card for ever, so a flagged card can never be withdrawn,
 only ejected.
 
+The shelf is what is featured now: a card is on it only while this contract
+holds its stake AND the register says the card is open. A card its maker closes
+or revises leaves the shelf at once, without waiting for anybody to withdraw;
+its stake stays withdrawable by the maker, or ejectable if it carries a flag.
+
 A card id is never authority on its own: ids are handed out in order. The
 register address is bound at deployment, and the maker is read from the
 register, never taken from the caller.
@@ -34,16 +40,9 @@ raised the flag.
 import json
 import typing
 
-from genlayer import *
-
-
-@gl.evm.contract_interface
-class _Payee:
-    class View:
-        pass
-
-    class Write:
-        pass
+import genlayer as gl
+from genlayer.storage import TreeMap
+from genlayer.types import Address, u32
 
 
 ERROR_EXPECTED = "[EXPECTED]"
@@ -86,7 +85,12 @@ def _card_word(raw: typing.Any) -> str:
     return s if _is_card_id(s) else NOT_A_CARD
 
 
-class Listing(gl.Contract):
+def _send(to: str, amount: int) -> None:
+    """Value leaves this contract here and nowhere else: one transfer to one address."""
+    gl.chain.Account(Address(str(to))).emit_transfer(int(amount))
+
+
+class Listing(gl.contract.Contract):
     register: Address
     n_entries: u32
     rows: TreeMap[str, str]          # "C1"  -> JSON: the latest entry for that card
@@ -96,7 +100,7 @@ class Listing(gl.Contract):
         if not _is_address(str(register)):
             _fail("the register is a 0x address of 40 hexadecimal digits")
         self.register = Address(str(register).strip())
-        self.n_entries = u32(0)
+        self.n_entries = 0
         # Every stake here can only ever be settled by reading this register. So it is read once
         # now, and a deployment against an address that does not answer as one fails, before anybody
         # can send value to a contract that could never give it back.
@@ -137,9 +141,9 @@ class Listing(gl.Contract):
                            "carries no flag")
         if problem:
             if value > 0:
-                _Payee(sender).emit_transfer(value=u256(value))
+                _send(me, value)
             return json.dumps({"ok": False, "reason": problem, "returned": str(value), "by": me})
-        self.n_entries = u32(int(self.n_entries) + 1)
+        self.n_entries = int(self.n_entries) + 1
         self.shelf_rows[str(int(self.n_entries))] = card_id
         self.rows[card_id] = json.dumps({"card": card_id, "maker": me, "stake": str(value), "state": FEATURED,
                                          "to": "", "why": ""})
@@ -193,12 +197,16 @@ class Listing(gl.Contract):
 
     @gl.public.view
     def shelf(self) -> str:
-        """The cards featured now, newest first, among the 24 most recent entries."""
+        """The cards featured now, newest first, among the 24 most recent entries.
+
+        A card is listed only while its stake is held here and the register says
+        it is open: one read of the register per entry, at most SHELF_PAGE.
+        """
         total = int(self.n_entries)
         out = []
         for k in range(total, max(0, total - SHELF_PAGE), -1):
             card_id = str(self.shelf_rows[str(k)])
-            if card_id not in out and self._state(card_id) == FEATURED:
+            if card_id not in out and self._state(card_id) == FEATURED and self._seen(card_id).get("open") is True:
                 out.append(card_id)
         return json.dumps(out)
 
@@ -222,7 +230,7 @@ class Listing(gl.Contract):
         The call itself is not wrapped: an address that cannot be read at all
         reverts the deployment, which is the outcome wanted.
         """
-        raw = gl.get_contract_at(self.register).view().stats()
+        raw = gl.contract.get_at(self.register).view().stats()
         try:
             out = json.loads(str(raw))
         except Exception:
@@ -249,7 +257,7 @@ class Listing(gl.Contract):
         the whole transaction, which changes nothing and leaves the caller free
         to try again. Only a call that carries no value goes through here.
         """
-        raw = gl.get_contract_at(self.register).view().standing(str(card_id))
+        raw = gl.contract.get_at(self.register).view().standing(str(card_id))
         try:
             out = json.loads(str(raw))
         except Exception:
@@ -280,6 +288,6 @@ class Listing(gl.Contract):
         row["why"] = why
         self.rows[card_id] = json.dumps(row)
         if amount > 0:
-            _Payee(Address(str(to))).emit_transfer(value=u256(amount))
+            _send(to, amount)
         return json.dumps({"ok": True, "card": card_id, "state": state, "to": to, "amount": str(amount),
                            "reason": why})

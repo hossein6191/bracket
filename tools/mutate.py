@@ -22,41 +22,44 @@ SRC = (ROOT / "contracts" / "bracket.py").read_text(encoding="utf-8")
 FSRC = (ROOT / "contracts" / "fixtures" / "listing.py").read_text(encoding="utf-8")
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "--no-header", "-p", "no:cacheprovider",
           str(ROOT / "tests" / "test_pure.py")]
-MINIMUM = 60
+MINIMUM = 200
 
 DOOR_LENGTH = '    if len(text) < least or len(text) > most:'
 DOOR_ASCII = '        if ord(ch) < 32 or ord(ch) > 126:'
 COMBINE = '    if first != "" and first == second:'
 CLEAN = '    if len(text) == n and all(ch in "01" for ch in text):'
-COMPARE = '    return str(theirs.get("v", "")) == str(mine["v"])'
+COMPARE = ('    return isinstance(mine, dict) and sorted(theirs.keys()) == sorted(mine.keys()) and all(\n'
+           '        str(theirs[k]) == str(mine[k]) for k in mine)')
 RERUN = ('    try:\n'
          '        mine = leader_fn()\n'
          '    except Exception:\n'
          '        return False\n')
 AMOUNT = '        if value != top:'
-CARD_IDENTITY = '        parts.append(_norm(t["text"]) + "|" + str(t["price"]))'
+CARD_IDENTITY = '    parts = [str(ladder), [[_norm(t["text"]), str(t["price"])] for t in tiers]]'
 CLEAN_CARD = 'clean = bool(c["open"]) and not bool(c["frozen"]) and len(c["flags"]) == 0'
 
 # Each stretch runs from the first thing latched to the transfer, so that moving the transfer in front of the
 # latch is a move and not a second payment.
-Q_WRITE = '        self.order_count = u32(int(self.order_count) + 1)\n'
+Q_WRITE = '        self.order_count = int(self.order_count) + 1\n'
 Q_PAY = ('        if refunded + bond_paid > 0:\n'
-         '            _Payee(sender).emit_transfer(value=u256(refunded + bond_paid))\n')
+         '            _send(me, refunded + bond_paid)\n')
 QUOTED = SRC[SRC.index(Q_WRITE):SRC.index(Q_PAY) + len(Q_PAY)]
 O_LATCH = '        o["status"] = status\n        o["settled_at"] = _stamp()\n'
-O_PAY = ('        if amount > 0:\n'
-         '            _Payee(Address(to)).emit_transfer(value=u256(amount))\n')
+O_PAY = ('        if to_maker > 0:\n'
+         '            _send(maker, to_maker)\n'
+         '        if to_buyer > 0:\n'
+         '            _send(buyer, to_buyer)\n')
 ENDED = SRC[SRC.index(O_LATCH):SRC.index(O_PAY) + len(O_PAY)]
 C_LATCH = '        c["open"] = False\n        c["bond"] = "0"\n        self.card_rows[card_id] = json.dumps(c)\n'
 C_PAY = ('        if bond > 0:\n'
-         '            _Payee(Address(me)).emit_transfer(value=u256(bond))\n')
+         '            _send(me, bond)\n')
 CLOSED = SRC[SRC.index(C_LATCH):SRC.index(C_PAY) + len(C_PAY)]
 F_LATCH = ('        row["state"] = state\n'
            '        row["to"] = to\n'
            '        row["why"] = why\n'
            '        self.rows[card_id] = json.dumps(row)\n')
 F_PAY = ('        if amount > 0:\n'
-         '            _Payee(Address(str(to))).emit_transfer(value=u256(amount))\n')
+         '            _send(to, amount)\n')
 F_SETTLED = FSRC[FSRC.index(F_LATCH):FSRC.index(F_PAY) + len(F_PAY)]
 
 # (name, before, after) against bracket.py, or (name, before, after, "fixture").
@@ -137,11 +140,17 @@ MUTATIONS = [
     # --- consensus
     ("the validator accepts whatever the leader stored", COMPARE, '    return True'),
     ("the validator compares how many tiers cover, not which",
-     COMPARE, '    return str(theirs.get("v", "")).count("1") == str(mine["v"]).count("1")'),
+     COMPARE, '    return str(theirs.get("v", "")).count("1") == str(mine.get("v", "")).count("1")'),
+    ("the validator compares the delivery mask and not the page it read",
+     COMPARE, '    return str(theirs.get("m", "")) == str(mine.get("m", "")) and str(theirs.get("v", "")) == '
+     'str(mine.get("v", ""))'),
+    ("the validator compares only the keys the leader sent",
+     'isinstance(mine, dict) and sorted(theirs.keys()) == sorted(mine.keys()) and all(',
+     'isinstance(mine, dict) and all('),
     ("a validator whose own model fails raises instead of disagreeing", RERUN, '    mine = leader_fn()\n'),
     ("a validator whose own model fails agrees",
-     '    except Exception:\n        return False\n    return str(theirs',
-     '    except Exception:\n        return True\n    return str(theirs'),
+     '    except Exception:\n        return False\n    return isinstance(mine',
+     '    except Exception:\n        return True\n    return isinstance(mine'),
     ("a leader's result that is not a table is accepted",
      '    if not isinstance(theirs, dict):\n        return False',
      '    if not isinstance(theirs, dict):\n        return True'),
@@ -153,8 +162,9 @@ MUTATIONS = [
     ("two different rules are agreed on as the same error",
      '            return mine == leader_msg', '            return True'),
     ("a model that could not be reached is answered for instead of classified",
-     '                    raise gl.vm.UserError(ERROR_TRANSIENT + " the model could not be reached")',
-     '                    answer = {}'),
+     '                    raise gl.vm.UserError(ERROR_TRANSIENT + " the model could not be reached")\n'
+     '                masks.append',
+     '                    answer = {}\n                masks.append'),
     ("a round no model could be reached for spends the brief",
      '        if mask == "":\n', '        if False:\n'),
 
@@ -182,9 +192,9 @@ MUTATIONS = [
     ("tiers a flag was raised on are published again as a new card",
      '        if not problem and (me + ":" + digest) in self.spent_cards:', '        if False:'),
     ("a refused payment is kept",
-     '        if int(value) > 0:\n            _Payee(sender).emit_transfer(value=u256(int(value)))',
-     '        if False:\n            _Payee(sender).emit_transfer(value=u256(int(value)))'),
-    ("a refusal is not counted", '        self.refusal_count = u32(seq)\n', ''),
+     '        if int(value) > 0:\n            _send(_low(sender), int(value))',
+     '        if False:\n            _send(_low(sender), int(value))'),
+    ("a refusal is not counted", '        self.refusal_count = seq\n', ''),
     ("the refusal ring grows with every refused call",
      '        slot = (seq - 1) % REFUSALS_KEPT + 1', '        slot = seq'),
 
@@ -224,28 +234,223 @@ MUTATIONS = [
      '        price = top if outcome == EXACT else 0'),
     ("the refund moves before the order and the card are written", QUOTED, Q_PAY + QUOTED[:-len(Q_PAY)]),
 
-    # --- ending an order
+    # --- ending an order before delivery
     ("anybody may accept an order",
-     '        if _low(gl.message.sender_address) != str(o["maker"]):\n            _fail("only the maker of " '
-     '+ str(o["card"]) + " may accept "',
+     '        if me != str(o["maker"]):\n            _fail("only the maker of " + str(o["card"]) + " may accept "',
      '        if False:\n            _fail("only the maker of " + str(o["card"]) + " may accept "'),
     ("anybody may decline an order",
      '        if _low(gl.message.sender_address) != str(o["maker"]):\n            _fail("only the maker of " '
      '+ str(o["card"]) + " may decline "',
      '        if False:\n            _fail("only the maker of " + str(o["card"]) + " may decline "'),
     ("anybody may cancel an order",
-     '        if _low(gl.message.sender_address) != str(o["buyer"]):', '        if False:'),
+     '        if _low(gl.message.sender_address) != str(o["buyer"]):\n            _fail("only the buyer who placed " '
+     '+ order_id + " may cancel it")',
+     '        if False:\n            _fail("only the buyer who placed " + order_id + " may cancel it")'),
     ("a declined order pays the maker",
-     'return self._close_order(order_id, o, DECLINED, str(o["buyer"]))',
-     'return self._close_order(order_id, o, DECLINED, str(o["maker"]))'),
-    ("an accepted order pays the buyer",
-     'return self._close_order(order_id, o, ACCEPTED, str(o["maker"]))',
-     'return self._close_order(order_id, o, ACCEPTED, str(o["buyer"]))'),
-    ("an order is ended twice", '        if str(o["status"]) != BOOKED:', '        if False:'),
+     'return self._finish(order_id, o, DECLINED, 0, int(o["price"]), "", int(o["stake"]))',
+     'return self._finish(order_id, o, DECLINED, int(o["price"]), 0, "", int(o["stake"]))'),
+    ("a maker who declines after accepting loses the stake",
+     'return self._finish(order_id, o, DECLINED, 0, int(o["price"]), "", int(o["stake"]))',
+     'return self._finish(order_id, o, DECLINED, 0, int(o["price"]), "", 0)'),
+    ("a buyer may cancel after the maker accepted and staked",
+     '        order_id, o = self._order_in(order, (BOOKED,))\n        if _low(gl.message.sender_address) != '
+     'str(o["buyer"]):',
+     '        order_id, o = self._order_in(order, (BOOKED, ACCEPTED))\n        if _low(gl.message.sender_address) != '
+     'str(o["buyer"]):'),
+    ("a maker may decline after delivering",
+     '        order_id, o = self._order_in(order, (BOOKED, ACCEPTED))',
+     '        order_id, o = self._order_in(order, (BOOKED, ACCEPTED, DELIVERED))'),
+    ("an order is moved by a call meant for another status",
+     '        if str(o["status"]) not in statuses:', '        if False:'),
     ("the escrow moves before the order's status is latched", ENDED, O_PAY + ENDED[:-len(O_PAY)]),
     ("an ended order still counts as escrow held", '        self._add("held_escrow", -amount)\n', ''),
-    ("an ended order still counts as booked on its card, so the card can never be closed",
+    ("an ended order still counts as live on its card, so the card can never be closed",
      '        c["booked"] = int(c["booked"]) - 1\n', ''),
+    ("an ended order still counts as live", '        self._add("live", -1)\n', ''),
+    ("the escrow paid to the maker is not counted", '        self._add("paid_to_makers", to_maker)\n', ''),
+    ("the maker's share of an escrow is never sent", '        if to_maker > 0:', '        if False:'),
+    ("the buyer's share of an escrow is never sent", '        if to_buyer > 0:', '        if False:'),
+    ("a stake handed back is lost", '            self._add_credit(maker, stake_back)\n', ''),
+
+    # --- accepting and delivering
+    ("accept takes no stake",
+     '        if held < stake:\n            _fail("accepting "', '        if False:\n            _fail("accepting "'),
+    ("the stake is not taken off the maker's credit", '        self.credit[me] = str(held - stake)\n', ''),
+    ("the stake is not counted as held", '        self._add("held_stakes", stake)\n', ''),
+    ("the stake is not written on the order", '        o["stake"] = str(stake)\n', ''),
+    ("the stake is the whole price", '    return max(int(price) // STAKE_SHARE, MIN_STAKE)', '    return int(price)'),
+    ("the stake has no floor", '    return max(int(price) // STAKE_SHARE, MIN_STAKE)',
+     '    return int(price) // STAKE_SHARE'),
+    ("the delivery deadline is not set", '        o["deliver_by"] = now + DELIVER_WINDOW\n', ''),
+    ("anybody may deliver",
+     '        if _low(gl.message.sender_address) != str(o["maker"]):\n            _fail("only the maker of " '
+     '+ str(o["card"]) + " may deliver "',
+     '        if False:\n            _fail("only the maker of " + str(o["card"]) + " may deliver "'),
+    ("a late delivery is taken", '        if now >= int(o["deliver_by"]):\n            _fail("the work on "',
+     '        if False:\n            _fail("the work on "'),
+    ("a delivery is taken one second late",
+     '        if now >= int(o["deliver_by"]):\n            _fail("the work on "',
+     '        if now > int(o["deliver_by"]):\n            _fail("the work on "'),
+    ("any address is taken for a delivery page",
+     '        problem = _url_problem(url)\n        if problem:', '        problem = ""\n        if problem:'),
+    ("a delivery address may be plain http", '    if not url.startswith(SCHEME):', '    if False:'),
+    ("a delivery address may carry a query or a space",
+     '    if not _plain_after_scheme(rest):', '    if False:'),
+    ("a delivery address may name no host", 'if not slash or not path or "." not in host or host != host.lower()',
+     'if not slash'),
+    ("a delivery address may be of any length", '    if len(url) > MAX_URL:', '    if False:'),
+    ("a delivery address may climb out of its path",
+     '    if "//" in rest or "/./" in "/" + path + "/" or "/../" in "/" + path + "/":', '    if False:'),
+    ("the review window is not started", '        o["review_until"] = now + REVIEW_WINDOW\n', ''),
+    ("a window call without a clock measures from zero",
+     '    if now <= 0:\n        _fail("no readable clock', '    if False:\n        _fail("no readable clock'),
+
+    # --- release, settle, reclaim
+    ("anybody may release a delivery",
+     '        if _low(gl.message.sender_address) != str(o["buyer"]):\n            _fail("only the buyer who placed " '
+     '+ order_id + " may release it")',
+     '        if False:\n            _fail("only the buyer who placed " + order_id + " may release it")'),
+    ("a release pays the buyer",
+     'return self._finish(order_id, o, RELEASED, int(o["price"]), 0, "", int(o["stake"]))',
+     'return self._finish(order_id, o, RELEASED, 0, int(o["price"]), "", int(o["stake"]))'),
+    ("a release keeps the maker's stake",
+     'return self._finish(order_id, o, RELEASED, int(o["price"]), 0, "", int(o["stake"]))',
+     'return self._finish(order_id, o, RELEASED, int(o["price"]), 0, "", 0)'),
+    ("an order is settled inside its review window",
+     '        if now < int(o["review_until"]):\n            _fail("the review window of "',
+     '        if False:\n            _fail("the review window of "'),
+    ("an order is settled one second early",
+     '        if now < int(o["review_until"]):\n            _fail("the review window of "',
+     '        if now + 1 < int(o["review_until"]):\n            _fail("the review window of "'),
+    ("settling pays whoever settles",
+     'return self._finish(order_id, o, SETTLED, int(o["price"]), 0, who, int(o["stake"]))',
+     'return self._finish(order_id, o, SETTLED, 0, int(o["price"]), who, int(o["stake"]))'),
+    ("settling forgets who settled",
+     'return self._finish(order_id, o, SETTLED, int(o["price"]), 0, who, int(o["stake"]))',
+     'return self._finish(order_id, o, SETTLED, int(o["price"]), 0, "", int(o["stake"]))'),
+    ("an accepted order with no delivery is settled to the maker",
+     '        order_id, o = self._order_in(order, (DELIVERED,))\n        who = ',
+     '        order_id, o = self._order_in(order, (ACCEPTED, DELIVERED))\n        who = '),
+    ("anybody may reclaim", '        if me != str(o["buyer"]):\n            _fail("only the buyer who placed " + order_id '
+     '+ " may reclaim it")', '        if False:\n            _fail("only the buyer who placed " + order_id + " may reclaim it")'),
+    ("an order is reclaimed before its deadline",
+     '        if now < int(o["deliver_by"]):', '        if False:'),
+    ("a reclaim leaves the maker's stake held", '        self._add("held_stakes", -stake)\n        self._add_credit(me, stake)\n',
+     '        self._add_credit(me, stake)\n'),
+    ("a reclaim gives the stake back to the maker instead of the buyer",
+     '        self._add_credit(me, stake)\n        o["stake_to"] = me',
+     '        self._add_credit(str(o["maker"]), stake)\n        o["stake_to"] = me'),
+    ("a delivered order is reclaimed",
+     '        order_id, o = self._order_in(order, (ACCEPTED,))\n        me = _low(gl.message.sender_address)\n'
+     '        if me != str(o["buyer"]):',
+     '        order_id, o = self._order_in(order, (ACCEPTED, DELIVERED))\n        me = _low(gl.message.sender_address)\n'
+     '        if me != str(o["buyer"]):'),
+
+    # --- the dispute
+    ("anybody may dispute a delivery",
+     '        if me != str(o["buyer"]):\n            _fail("only the buyer who placed " + order_id + " may dispute it")',
+     '        if False:\n            _fail("only the buyer who placed " + order_id + " may dispute it")'),
+    ("a dispute is taken after the review window",
+     '        if now >= int(o["review_until"]):', '        if False:'),
+    ("a dispute takes no bond",
+     '        if held < bond:\n            _fail("a dispute on "', '        if False:\n            _fail("a dispute on "'),
+    ("the reason is not checked at the door",
+     '        problem = _text_problem(note, MIN_REASON, MAX_REASON, "the reason")', '        problem = ""'),
+    ("the reason is kept as typed, not as it is judged", '        note = _tidy(reason)', '        note = str(reason)'),
+    ("a delivered verdict pays the buyer's bond back to the buyer",
+     '            self._add_credit(me, -bond)\n            self._add_credit(maker, stake + bond)',
+     '            self._add_credit(maker, stake)'),
+    ("a delivered verdict keeps the escrow from the maker",
+     '            to_maker, to_buyer = price, 0', '            to_maker, to_buyer = 0, price'),
+    ("a not_delivered verdict pays the maker",
+     '            to_maker, to_buyer = 0, price\n        else:', '            to_maker, to_buyer = price, 0\n        else:'),
+    ("a not_delivered verdict hands the maker's stake back to the maker",
+     '            self._add_credit(me, stake)\n            o["stake_to"], o["bond_to"] = me, me',
+     '            self._add_credit(maker, stake)\n            o["stake_to"], o["bond_to"] = me, me'),
+    ("an unclear verdict pays the maker the whole escrow",
+     '            to_maker = price // 2\n', '            to_maker = price\n'),
+    ("an unclear verdict gives the odd atto to the maker",
+     '            to_maker = price // 2\n            to_buyer = price - to_maker',
+     '            to_buyer = price // 2\n            to_maker = price - to_buyer'),
+    ("an unclear verdict loses the maker's stake",
+     '            self._add_credit(maker, stake)\n            o["stake_to"], o["bond_to"] = maker, me', 
+     '            o["stake_to"], o["bond_to"] = maker, me'),
+    ("a judged order still counts its stake as held", '        # The bonds move between credits; only the escrow '
+     'leaves the contract, in _finish.\n        self._add("held_stakes", -stake)\n',
+     '        # The bonds move between credits; only the escrow leaves the contract, in _finish.\n'),
+    ("a page nobody could fetch is judged at once",
+     '        if verdict == "":\n            o["fetch_failures"]', '        if False:\n            o["fetch_failures"]'),
+    ("a failed fetch is not counted", '            o["fetch_failures"] = failures + 1\n', ''),
+    ("a dispute no model could be reached for spends the order",
+     '        if mark == "":\n            return json.dumps({"ok": False, "order": order_id, "status": DELIVERED, '
+     '"reason": "a model could not "',
+     '        if False:\n            return json.dumps({"ok": False, "order": order_id, "status": DELIVERED, '
+     '"reason": "a model could not "'),
+    ("the booked tier is taken from the newest card, not the card it was booked on",
+     '        tier_text = str(c["tiers"][int(o["tier"]) - 1]["text"])', '        tier_text = str(c["tiers"][0]["text"])'),
+
+    # --- what a dispute comes to
+    ("two orders that disagree are taken as delivered",
+     '    if mark == ASK_DELIVERED + ASK_DELIVERED:', '    if mark[:1] == ASK_DELIVERED:'),
+    ("two orders that disagree are taken as not delivered",
+     '    if mark == ASK_NOT + ASK_NOT or mark == MARK_UNREADABLE:',
+     '    if ASK_NOT in mark or mark == MARK_UNREADABLE:'),
+    ("a page with no readable text is unclear", 'or mark == MARK_UNREADABLE:', ':'),
+    ("one failed fetch decides not_delivered",
+     '        return V_NOT_DELIVERED if failures_before + 1 >= FETCH_TRIES else ""', '        return V_NOT_DELIVERED'),
+    ("a failed fetch never decides", 
+     '        return V_NOT_DELIVERED if failures_before + 1 >= FETCH_TRIES else ""', '        return ""'),
+    ("a page that is not a 2xx is read", '    if not 200 <= int(status) <= 299:', '    if False:'),
+    ("an empty page is judged", '    if text == "":\n        return "", MARK_UNREADABLE', '    if False:\n        return "", MARK_UNREADABLE'),
+    ("a page too long to judge whole is cut and judged",
+     '    if len(text) > MAX_PAGE_TEXT:\n        return text, MARK_TOO_LONG', '    if False:\n        return text, MARK_TOO_LONG'),
+    ("a body too large to decode is decoded anyway",
+     '    if isinstance(body, (bytes, bytearray)) and len(body) > MAX_RAW_BYTES:', '    if False:'),
+    ("a decoded body too long to walk is walked in part",
+     '    if len(raw) > MAX_RAW_PAGE:\n        return "", MARK_TOO_LONG', '    if False:\n        return "", MARK_TOO_LONG'),
+    ("the text of a script reaches the page", '        elif tag[:6].lower().startswith(SILENT_TAGS):',
+     '        elif False:'),
+    ("the page reaches the prompt with its markup", '            page, mark = _page_of(status, body)',
+     '            page, mark = _decoded(body), ""'),
+    ("a page the network could not fetch is a disagreement instead of a mark",
+     '                return {"m": MARK_UNFETCHED, "fp": ""}', '                raise'),
+    ("the fingerprint is left out of the agreed value",
+     '            return {"m": _read_word(first) + _read_word(second), "fp": _fingerprint(page)}',
+     '            return {"m": _read_word(first) + _read_word(second), "fp": ""}'),
+    ("the second delivery asking is the first one again",
+     '_delivery_task(title, tier, brief, note, page, PAGE_FIRST)', '_delivery_task(title, tier, brief, note, page, TERMS_FIRST)'),
+    ("the page-first asking shows the page where the terms-first one does",
+     'blocks = ([shown] + list(reversed(terms))) if order == PAGE_FIRST else (terms + [shown])',
+     'blocks = terms + [shown]'),
+    ("any word other than the three is read as unclear",
+     '    return ASK_UNREAD\n\n\ndef _clean_mark', '    return ASK_UNCLEAR\n\n\ndef _clean_mark'),
+    ("an answer under another key is read", '    word = str(table.get("answer", ""))', '    word = str(next(iter(table.values()), ""))'),
+    ("an agreed delivery mask of any shape is stored", '    if len(text) == 2 and text[0] in letters and text[1] in letters:',
+     '    if True:'),
+    ("an agreed fingerprint of any shape is stored",
+     '    return text if len(text) == 64 and all(ch in "0123456789abcdef" for ch in text) else ""', '    return text'),
+    ("a dispute no model could be reached for is answered for",
+     '            except Exception:\n                raise gl.vm.UserError(ERROR_TRANSIENT + " the model could not be reached")\n'
+     '            return {"m"',
+     '            except Exception:\n                first = second = {}\n            return {"m"'),
+    ("the delivery prompt no longer says the texts are untrusted", '        + DELIVERY_UNTRUSTED_RULE + "\\n\\n"\n', ''),
+    ("the delivery prompt no longer says the buyer's note is not evidence", '        + DELIVERY_NOTE_RULE + "\\n\\n"\n', ''),
+    ("the delivery prompt no longer defines the three words", '        + DELIVERY_WORDS_RULE + "\\n\\n"\n', ''),
+    ("the buyer's note is left out of what is judged",
+     '             _block(LABEL_NOTE, note)]', '             _block(LABEL_NOTE, "")]'),
+
+    # --- credit
+    ("a deposit of nothing is taken", '        if value < 1:\n            return self._refuse_payable(sender, value, "", "a deposit',
+     '        if False:\n            return self._refuse_payable(sender, value, "", "a deposit'),
+    ("a deposit is credited to nobody", '        self._add_credit(me, value)\n        return json.dumps({"ok": True, "credit"',
+     '        return json.dumps({"ok": True, "credit"'),
+    ("a withdrawal leaves the credit in place", '        self.credit[me] = "0"\n', ''),
+    ("a withdrawal is not taken off the total", '        self.credit[me] = "0"\n        self._add("credit_total", -amount)\n',
+     '        self.credit[me] = "0"\n'),
+    ("a withdrawal pays before the credit is cleared",
+     '        self.credit[me] = "0"\n        self._add("credit_total", -amount)\n        _send(me, amount)\n',
+     '        _send(me, amount)\n        self.credit[me] = "0"\n        self._add("credit_total", -amount)\n'),
+    ("credit moves without the total moving", '    self._add("credit_total", by)\n', ''),
 
     # --- revising and closing a card
     ("anybody may revise a card",
@@ -254,13 +459,17 @@ MUTATIONS = [
     ("anybody may close a card and take its bond",
      '        if me != str(c["maker"]):\n            _fail("only the maker of " + card_id + " may close it")',
      '        if False:\n            _fail("only the maker of " + card_id + " may close it")'),
-    ("a card with a booked order is closed", '        if int(c["booked"]) > 0:', '        if False:'),
+    ("a card with an order holding escrow is closed", '        if int(c["booked"]) > 0:', '        if False:'),
     ("the same tiers pass for a revision", '        if digest == str(c["digest"]):', '        if False:'),
     ("tiers a flag was raised on pass for a revision",
      '        if (me + ":" + digest) in self.spent_cards:', '        if False:'),
-    ("a card's identity leaves out its prices", CARD_IDENTITY, '        parts.append(_norm(t["text"]))'),
-    ("a card's identity changes with the case of a letter",
-     CARD_IDENTITY, '        parts.append(str(t["text"]) + "|" + str(t["price"]))'),
+    ("a card's identity leaves out its prices", CARD_IDENTITY,
+     '    parts = [str(ladder), [[_norm(t["text"])] for t in tiers]]'),
+    ("a card's identity changes with the case of a letter", CARD_IDENTITY,
+     '    parts = [str(ladder), [[str(t["text"]), str(t["price"])] for t in tiers]]'),
+    ("a card's identity joins its tiers with a separator a tier may contain", CARD_IDENTITY,
+     '    parts = [str(ladder)] + [_norm(t["text"]) + "|" + str(t["price"]) for t in tiers]\n'
+     '    return hashlib.sha256("||".join(parts).encode("utf-8")).hexdigest()'),
     ("a closed card is revised",
      '        if not c["open"]:\n            _fail(card_id + " is closed"',
      '        if False:\n            _fail(card_id + " is closed"'),
@@ -277,8 +486,8 @@ MUTATIONS = [
     ("a bond that no longer covers a slice backs a revised card",
      '        if bond < piece or bond < 1:', '        if False:'),
     ("closing a card keeps its bond",
-     '        if bond > 0:\n            _Payee(Address(me)).emit_transfer(value=u256(bond))',
-     '        if False:\n            _Payee(Address(me)).emit_transfer(value=u256(bond))'),
+     '        if bond > 0:\n            _send(me, bond)',
+     '        if False:\n            _send(me, bond)'),
     ("the bond moves before the card is latched closed", CLOSED, C_PAY + CLOSED[:-len(C_PAY)]),
 
     # --- views
@@ -307,8 +516,8 @@ MUTATIONS = [
     ("a card id of any shape is sent to the register",
      '        if not _is_card_id(card_id):', '        if False:', "fixture"),
     ("a refused stake is kept",
-     '            if value > 0:\n                _Payee(sender).emit_transfer(value=u256(value))',
-     '            if False:\n                _Payee(sender).emit_transfer(value=u256(value))', "fixture"),
+     '            if value > 0:\n                _send(me, value)',
+     '            if False:\n                _send(me, value)', "fixture"),
     ("a register that cannot be read raises with the stake in hand",
      '        try:\n            return self._seen(card_id)\n        except Exception:\n            return None',
      '        return self._seen(card_id)', "fixture"),
@@ -326,6 +535,10 @@ MUTATIONS = [
      'return self._settle(card_id, row, EJECTED, me, ', 'return self._settle(card_id, row, EJECTED, str(row["maker"]), ',
      "fixture"),
     ("the stake moves before the outcome is latched", F_SETTLED, F_PAY + F_LATCH, "fixture"),
+    ("the shelf lists a card the register has closed",
+     ' and self._seen(card_id).get("open") is True:', ':', "fixture"),
+    ("the shelf lists a card whose open flag is not plainly true",
+     ' and self._seen(card_id).get("open") is True:', ' and self._seen(card_id).get("open") is not False:', "fixture"),
     ("the register is taken on trust at deployment", '        if not self._answers():', '        if False:', "fixture"),
     ("any text is taken for the register's address",
      '        if not _is_address(str(register)):', '        if False:', "fixture"),

@@ -1,6 +1,138 @@
 # Decisions
 
-Why Bracket is built the way it is. Each entry is a choice that could have gone another way.
+Why Bracket is built the way it is. Each entry is a choice that could have gone another way. The first part is
+contract version 2 (milestone v1); the entries after it are from version 1 and still hold, except where version 2
+says otherwise.
+
+## Version 2: delivery after a booking
+
+### The thing judged is the delivery against the tier that was booked
+
+Version 1 ended where the job started: `accept` paid the maker at once. Version 2 holds the price until the work
+is on a page, and a dispute asks one condition of that page: does it deliver what the booked tier promises, done
+for this brief. The tier is read from the card the order was booked on, so a revision afterwards changes nothing
+about what the order promised. The question is about the tier's own limits (a language, a length, a kind of
+work), never about quality beyond them, because a closed promise is something validators can agree on and taste
+is not.
+
+### One question, three words, both orders, one round
+
+The answer is one of `delivered`, `not_delivered` or `unclear`, each defined in the prompt. The question is asked
+twice inside one block: with the title, the booked tier, the brief and the buyer's note first and the page last,
+and with the page first and the rest after it in reverse. The two letters are the stored mask: two orders that
+agree decide it, anything else is `unclear`. A validator compares the mask and the fingerprint of the page text
+with its own, exactly. A dispute is read once: whatever it comes to, the order ends, so the same page is never put
+to the network again for that order and nobody can ask until a round suits them.
+
+### Every validator fetches the page itself, and the fingerprint is part of the agreed value
+
+The page is fetched inside the leader closure, so every validator fetches it again rather than trusting what the
+leader read. The sha256 of the visible text is compared with everything else, so a page that serves different
+text to different nodes gets no agreement and stores nothing. The page's address is fetched and never printed in a
+prompt, and no amount or address is either.
+
+### Nothing is cut and judged in part
+
+A page whose visible text is longer than 12,000 characters is not judged at all: it is marked `++` and is
+`unclear`. Judging the first part of a page and calling the whole page delivered would be a finite probe. A body
+over 200,000 bytes or 100,000 decoded characters is treated the same way, before it is walked. The limit is in
+`rule()`, so a maker knows it before delivering.
+
+### A page with nothing readable on it delivered nothing; a page nobody could fetch is given a second chance
+
+A page that answers with a status other than 2xx, or whose visible text is empty (an image, a script-only page),
+answers the same way on every node, and what it answers is that the work is not there: `not_delivered`. A page the
+network could not fetch at all is different: that may be the network, not the maker, so the first such round is
+recorded on the order, takes no bond and changes no money. But a maker could deliver an address that never
+resolves and so make every dispute fail; so the second such round inside the window decides `not_delivered`. A
+round in which no model could be reached is the network's failure and nobody's verdict: nothing is recorded.
+
+### `unclear` splits the escrow in half and moves no bond
+
+`unclear` means the network could not say either way. Giving the escrow to the buyer would make a dispute free
+money whenever a page is hard to read; giving it to the maker would let a maker deliver something borderline and
+be paid in full. Half to each puts the cost of the uncertainty on both sides equally. No bond moves, because
+nobody was shown to be wrong: the maker's stake goes back to the maker and the buyer's bond back to the buyer. The
+odd atto of an odd price goes to the buyer, whose money it was.
+
+### Stakes and bonds are a tenth of the price, from credit
+
+The maker stakes a tenth of the price when accepting; the buyer stakes the same tenth to dispute. Both are taken
+from credit (`deposit`) rather than sent with the call, because the dispute runs a model and a call that runs a
+model should carry no value: a round that is not carried stores nothing and so takes nothing. `accept` uses credit
+too, for symmetry, and so that the card's ambiguity bond is never touched by delivery. The stake is what the buyer
+receives on `not_delivered` and on `reclaim`: a maker who took the job and then delivered nothing, or nothing in
+time, pays for the buyer's wait. A maker who declines before the deadline gets the stake back, because declining
+is the honest way out.
+
+### Who may end an order, and when
+
+The buyer may cancel only before the maker accepts: once the maker has staked, the buyer's ways out are a dispute
+after delivery or `reclaim` after the deadline. The maker may decline until delivering. `release` is the buyer's at
+any time after delivery. `settle` is open to anybody once the review window has passed, because it decides
+nothing: the payee and the amount are already on the order. Every one of these calls touches one order, one card
+and at most two credits, with no loop.
+
+### The windows are short on purpose
+
+`DELIVER_WINDOW` is 1,800 seconds and `REVIEW_WINDOW` is 900 seconds, so a visitor can watch an order reach each
+of its ends in one sitting. They are constants, stated in `rule()`; a deployment for real work would set days.
+
+### The page belongs to the maker
+
+The maker names the page, so the maker can change it after delivering. What the validators read is kept on the
+order as its sha256, so what was judged is on record even if the page changes. The demonstration pages are read
+from `raw.githubusercontent.com` pinned to one commit, which cannot change; the README says a buyer who cares
+should ask for an address like that.
+
+## Version 2: the two audit findings of version 1
+
+- **The shelf kept a closed card.** `shelf()` listed every entry whose stake was still held here, so a card its
+  maker closed or revised stayed "featured" until the maker withdrew. It now reads `standing(card)` for each of
+  the at most 24 entries it lists and keeps only the ones the register says are open. The stake rules did not
+  change: a closed card can still be withdrawn by its maker, or ejected if it carries a flag.
+- **`|` inside a tier could collide card digests.** The digest joined the tiers with `|` and `||`, which a tier
+  may itself contain, so a maker could make two different cards share a digest and have their own revision
+  refused as unchanged. The digest is now the sha256 of one JSON list of the ladder flag and each tier's words and
+  price; JSON escapes every quote and backslash, so the encoding is one to one.
+
+## Version 2: GenVM v0.4 and Studio v0.123 fees
+
+Studio (chain 61999) moved to v0.123 on 25 November 2026: every deploy and write must carry fees, and new
+contracts run on GenVM v0.4. What changed, and nothing else:
+
+- Both files pin the v0.4 runner (`# v0.4.0`, `py-genlayer:kzybg95x…`) and use its API: `import genlayer as gl`,
+  `gl.contract.Contract`, `gl.storage.TreeMap`, plain integers instead of `u32(...)` and `u256(...)`,
+  `gl.vm.run_nondet` in place of `run_nondet_unsafe`, `UserError.data` in place of `.message`, the clock read
+  from `gl.message.raw["datetime"]`, and `gl.contract.get_at` for the shelf's reads of the register.
+- Value leaves each contract in one place, `_send()`, through `gl.chain.Account(address).emit_transfer(amount)`.
+  A static test checks that `emit_transfer` appears there and nowhere else.
+- The smoke uses genlayer-js 2.0.0 and pays the fees quoted by `estimateTransactionFees()` on every deploy and
+  write, with the leader and validator time-unit allocations at the policy's maximum (600). The per-write
+  estimate (`estimateTransactionFeesForWrite`) fails on Studio, so it is not used. A transaction counts as done
+  when its status is `FINALIZED` and its execution result is `FINISHED_WITH_RETURN`, or `FINISHED_WITH_ERROR`
+  for a refusal. What a transaction cost its sender is `fee_accounting.paid_fee_value - total_refunded`, and the
+  money table subtracts each account's own fees.
+
+## Version 2: verified on chain
+
+What the run in `tests/on_chain_v2.md` settled that the offline suite could not:
+
+- Every validator fetched the delivery page itself with `gl.nondet.web.get` on GenVM v0.4 and agreed on the sha256
+  of its text: `DD` on a real translation, `NN` on a placeholder, `ND` on Persian written in Latin letters, the last
+  showing the two orders disagreeing and the contract storing that as `unclear`.
+- The shelf's view reads the register under every entry through `gl.contract.get_at(...).view()`, and the Listing
+  constructor reads it too: cross-contract reads work on v0.4.
+- A dispute nobody carries (two rounds of 0 agree, 3 disagree, then a round in which no model could be reached)
+  stores nothing and takes no bond; the window still ends, and the order was settled.
+- The value of a `quote` whose round no majority carried came back to the buyer: the open question of version 1.
+- Studio does not refuse a payable call whose value exceeds the sender's balance: it takes what the account holds.
+  An earlier rehearsal of the run underfunded the maker and saw money appear; the smoke now funds every account
+  above the largest value it sends.
+
+---
+
+# Version 1
 
 ## One transaction
 
@@ -112,11 +244,10 @@ deal, for either side.
 Tiers are often written against their title ("up to 500 words" of what?). The buyer reads the title with the
 tiers, so the readers do too, in its own fenced block and marked untrusted like everything else the maker wrote.
 
-## `accept` pays at once
+## `accept` pays at once (version 1 only)
 
-Bracket ends where the job starts. Holding the money until delivery would need a judgement of the delivered work,
-which is a different question with different evidence. Until the maker accepts, the buyer can cancel; once the
-maker accepts, the price is the maker's. The README states this as the first limit.
+In version 1 Bracket ended where the job started, and `accept` paid the maker. Version 2 replaces this: see
+"Version 2: delivery after a booking" at the top.
 
 ## The maker may not quote their own card
 
@@ -165,7 +296,7 @@ one round that went without a majority was carried by the next leader, so that c
 
 ## What was left out
 
-- No deadline on a booked order. Either side can end it at any time, so nothing waits on a clock.
+- (Version 1.) No deadline on a booked order. Version 2 adds the delivery deadline and the review window.
 - No appeal of a reading. The reading is cheap to ask again in other words, and the bond moves only on a mask that
   two orders and a majority of validators agreed on.
 - No fee. The contract holds bonds and escrow and nothing else; `held_bonds` plus `held_escrow` is its balance.

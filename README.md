@@ -1,5 +1,35 @@
 # Bracket
 
+## Milestone v1 — what changed
+
+Contract version 2 is in `contracts/bracket.py`. Pricing is unchanged; what is new is what happens after a
+brief is booked.
+
+1. **Delivery, judged against the booked tier, read from the live web.** `accept` no longer pays the maker: it
+   commits them, with a stake of a tenth of the price taken from credit, and the work is due within 30 minutes
+   (short on purpose, for the demonstration). `deliver` names one https page that holds the work and opens the
+   buyer's 15-minute review window. The buyer may `release` (the maker is paid) or `dispute` with a short reason
+   and a bond of the same tenth. A dispute is one consensus round: every validator fetches the page itself and
+   asks, once with the terms first and once with the page first, whether the page delivers what the booked tier
+   promises for this brief, answering `delivered`, `not_delivered` or `unclear`. The value agreed is the
+   two-letter mask and the sha256 of the page text, compared by exact equality. `delivered` pays the maker the
+   escrow and the buyer's bond; `not_delivered` returns the escrow to the buyer with the maker's stake; `unclear`
+   splits the escrow in half and moves no bond. A window that passes with no dispute lets anybody `settle` (the
+   maker is paid); a deadline that passes with nothing delivered lets the buyer `reclaim` the escrow and the
+   stake. Every settlement is constant work, the dispute carries no value, and the model never sees an amount, an
+   address or the page's address.
+2. **The two audit findings left in version 1 are fixed in code.** The Listing shelf now lists a card only while
+   the register says it is open, so a closed or revised card leaves the shelf at once. A card's digest is now a
+   JSON encoding of its tiers, so a `|` inside a tier can no longer make two cards share a digest. Both have
+   tests, and both were mutated back to the old behaviour and caught.
+3. **GenVM v0.4 and Studio v0.123.** Both contracts pin the v0.4 runner and use its API; the on-chain run uses
+   genlayer-js 2.0.0 and pays quoted fees on every deploy and write.
+
+The version 2 register and its run are in [Evidence, contract version 2](#evidence-contract-version-2). The
+version 1 register keeps its own evidence below it.
+
+## What Bracket is
+
 A maker (a translator, an illustrator, a tutor) publishes a rate card once: two to four numbered tiers in their
 own words, a price for each, and an ambiguity bond. A stranger types a brief and pays the price of the dearest
 tier. In that one transaction the contract tells them which tier covers the brief, keeps exactly that tier's price
@@ -8,10 +38,20 @@ back. When the maker's own card covers the brief twice, the buyer is refunded an
 bond, and the card is frozen until the maker publishes a revised one. The thing on trial is the maker's rate card,
 never the buyer's request.
 
+When the maker accepts a booked order, the price stays in escrow until the work is on a page: the buyer releases
+it, or disputes it and the validators read the page against the tier that was booked, or a window passes.
+
 What it does not do, said before anything else:
 
-- It does not judge whether the work was delivered or was any good. `accept` pays the maker when the maker takes
-  the job. Bracket prices a brief; it is not a delivery escrow.
+- It judges whether a delivery page holds what the booked tier promises for the brief, not whether the work is
+  good beyond that. A translation that is in the right language and the right length is `delivered` even if a
+  native speaker would phrase it better.
+- It cannot tell who wrote a delivery page. The maker chooses the page, so the page can change between the
+  delivery and a dispute. What the validators read is kept as its sha256 on the order; a buyer who wants the page
+  pinned should ask for a commit-pinned or content-addressed address, as the demonstration uses.
+- A page the validators cannot read as text (an image, a PDF, a page that answers 404) delivered nothing. A page
+  with more than 12,000 characters of text is not judged at all and is `unclear`: nothing is ever cut and judged
+  in part.
 - It does not know that a brief is honest. A brief is judged once on a card, but a reworded brief is a different
   brief and may be asked again, and somebody looking for an overlap in a card is doing what the bond is there for.
 - A flag stays on its card for ever and is counted on every card revised from it, but an address is free: a maker
@@ -73,18 +113,27 @@ is ever printed in a prompt.
 |---|---|---|
 | `publish_card` | anyone; the sender is the maker | the value sent is the bond, at least 1 GEN |
 | `quote` | anyone but the card's maker | the value sent must equal the card's top price exactly |
-| `accept` | the card's maker | the escrow of a booked order is paid to the maker |
-| `decline` | the card's maker | the escrow of a booked order goes back to its buyer |
-| `cancel` | the buyer who placed the order | the escrow of a booked order goes back to that buyer |
+| `deposit` | anyone, for themselves | the value sent becomes credit, for a stake or a dispute bond |
+| `withdraw` | anyone, for themselves | the whole of the sender's credit is paid out |
+| `accept` | the card's maker | a booked order is taken: a tenth of its price is staked from the maker's credit and the work is due within 30 minutes |
+| `decline` | the card's maker, before delivering | the escrow goes back to the buyer; a stake goes back to the maker's credit |
+| `cancel` | the buyer, before the maker accepts | the escrow goes back to that buyer |
+| `deliver` | the card's maker, before the deadline | names the page; the buyer's 15-minute review window starts |
+| `release` | the buyer, after delivery | the escrow is paid to the maker, the stake back to the maker's credit |
+| `dispute` | the buyer, inside the review window | one consensus round reads the page; the bond is a tenth of the price, from credit |
+| `settle` | anyone, once the review window has passed | the escrow is paid to the maker; the caller is paid nothing |
+| `reclaim` | the buyer, once the deadline has passed with nothing delivered | the escrow back, and the maker's stake to the buyer's credit |
 | `revise_card` | the card's maker | a new card id carries what is left of the bond; the old card is closed, points to it and keeps its flags |
 | `close_card` | the card's maker, when no order is booked on it | what is left of the bond goes back to the maker |
 
-Nobody can be left stuck. A booked order can be ended by either side at any time. A maker can always reach
-`close_card` by accepting or declining what is booked. A frozen card can be revised while its bond still covers a
+Nobody can be left stuck. A booked order can be cancelled by the buyer or declined by the maker. An accepted
+order is delivered or declined by the maker, or reclaimed by the buyer after the deadline. A delivered order is
+released or disputed by the buyer, or settled by anybody after the window. A maker can always reach
+`close_card` once every order on the card has ended. A frozen card can be revised while its bond still covers a
 slice, and closed once nothing is booked on it.
 
 A payable call never raises. Value sent with a call that raises is not returned on this network, so every refusal
-of `publish_card` and `quote` returns the value in the same transaction, answers `ok: false` with the reason, and
+of `publish_card`, `quote` and `deposit` returns the value in the same transaction, answers `ok: false` with the reason, and
 is kept in a ring of the 24 most recent refusals (`refusals()`). These are refused without asking a model: the
 maker quoting their own card, a frozen or closed card, the wrong amount, a brief already judged on that card, a
 card that does not exist, and a text that fails the door.
@@ -97,6 +146,8 @@ as the maker and only while `standing(card)` says the card is clean. While the c
 withdraw the stake. Once it carries a flag, anybody but its maker may eject it and is paid the stake. Its limits:
 a maker can race the public from a second address (stated in the file), and closing or revising a featured card
 ends the stake's risk, because a closed card takes no briefs and so can never be flagged; it can only be withdrawn.
+In version 2 the shelf lists a card only while the register says it is open, so a closed or revised card leaves
+the shelf at once, before its stake is withdrawn.
 
 ## The site
 
@@ -107,23 +158,25 @@ The site is in `web/`. It reads the deployed contract and signs with a browser w
 ```
 pip install -r requirements-dev.txt
 python -m pytest tests/ -q
-genvm-lint check contracts/bracket.py
+genvm-lint check contracts/bracket.py      # genvm-linter 0.11.1rc2
 genvm-lint check contracts/fixtures/listing.py
 python tools/mutate.py
 ```
 
-The offline suite is 104 tests with no network. A stub stands in for the runtime and a small simulator for the
+The offline suite is 139 tests with no network. A stub stands in for the runtime and a small simulator for the
 validators: the leader and each validator get their own scripted model, and the scripted models answer by what a
-tier says, never by its letter. `tools/mutate.py` removes 127 defences one at a time and records the test that
+tier says, never by its letter. `tools/mutate.py` removes 218 defences one at a time and records the test that
 failed for each in `tests/MUTATIONS.md`; it writes nothing if one survives.
 
-`tests/on_chain/smoke.mjs` is the run against GenLayer Studio (chain 61999) with four generated accounts. It
-deploys its own copies of both contracts, plays every outcome and every refusal, records each transaction hash,
-vote tally and balance change, and reads the deployed code back to compare it with these files byte for byte.
+`tests/on_chain/smoke.mjs` is the run against GenLayer Studio (chain 61999, Studio v0.123, GenVM v0.4) with four
+generated accounts and genlayer-js 2.0.0. It deploys its own copies of both contracts, pays quoted fees on every
+transaction, plays every pricing and delivery outcome and every refusal, records each transaction hash, vote
+tally, fee and balance change, and reads the deployed code back to compare it with these files byte for byte.
+`COMMIT` names the commit whose `deliveries/` pages the validators read.
 
 ```
 npm ci
-node tests/on_chain/smoke.mjs
+COMMIT=<sha> node tests/on_chain/smoke.mjs
 ```
 
 ## Layout
@@ -131,17 +184,55 @@ node tests/on_chain/smoke.mjs
 ```
 contracts/bracket.py            the contract
 contracts/fixtures/listing.py   a consumer that acts on standing(card)
+deliveries/                     the delivery pages the version 2 run's validators read
 tests/test_pure.py              the offline suite
 tests/MUTATIONS.md              the mutation table
-tests/on_chain/smoke.mjs        the on-chain run
-tests/on_chain.md               what that run did, step by step
+tests/on_chain/smoke.mjs        the on-chain run (version 2)
+tests/on_chain/smoke-run.log    what the version 2 run printed
+tests/on_chain_v2.md            what the version 2 run did, step by step
+tests/on_chain.md               what the version 1 run did, step by step
 tools/mutate.py                 generates the mutation table
 CONTRACTS.md                    every method, argument and returned field
 DECISIONS.md                    why it is built this way
 web/                            the site
 ```
 
-## Evidence
+## Evidence, contract version 2
+
+One run on GenLayer Studio (chain 61999, Studio v0.123, GenVM v0.4) on 26 and 27 November 2026, with genlayer-js 2.0.0
+and quoted fees on every transaction: 86 transactions, 102 of 104 checks true. Every step, its transaction, vote
+tally and result is in [`tests/on_chain_v2.md`](tests/on_chain_v2.md); what the run printed is in
+[`tests/on_chain/smoke-run.log`](tests/on_chain/smoke-run.log).
+
+- Register: [`0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1`](https://explorer-studio.genlayer.com/address/0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1),
+  byte for byte `contracts/bracket.py`, sha256 `e3f83cbb49b9a426ca28115bdab53ea3776d4cd88662120f70c66d1515e9c85e`.
+- Listing: [`0x9d0c505524734821b96D4C478436D6b978365E8a`](https://explorer-studio.genlayer.com/address/0x9d0c505524734821b96D4C478436D6b978365E8a),
+  byte for byte `contracts/fixtures/listing.py`, sha256 `d4e3ddb8d6cc8219d7a6a73b3196735937cf3a8f11442e9e1800f6034b8f7127`.
+
+| delivery outcome | order | transaction | what moved |
+|---|---|---|---|
+| released | O1 | [0xb2662e2e...](https://explorer-studio.genlayer.com/tx/0xb2662e2e3ddee7a932894afbaa3385163917ce7e1396a182633a952b7b870c5d) | 2 GEN escrow to the maker |
+| disputed: delivered, mask `DD` | O2 | [0xdba08fc0...](https://explorer-studio.genlayer.com/tx/0xdba08fc091e791dd61303ebb2e30feff17f058a2b49a407dd3cc2ee9ba2d7809) | 2 GEN and the buyer's 0.2 GEN bond to the maker |
+| disputed: not_delivered, mask `NN` | O3 | [0x61cc8cf9...](https://explorer-studio.genlayer.com/tx/0x61cc8cf9de7a795568aaf86b46cabfd94c2fbae1647406aee59f93dcc76cbdc4) | 2 GEN back to the buyer with the maker's 0.2 GEN stake |
+| disputed: unclear, mask `ND` | O4 | [0xe9f444b6...](https://explorer-studio.genlayer.com/tx/0xe9f444b6ac9f1d05e79d953f98e65dcf22c25d463c7169c5235af6d9246a2766) | 1 GEN to each side, no bond moved |
+| window passed, settled by a stranger | O5 | [0x533c989a...](https://explorer-studio.genlayer.com/tx/0x533c989a2dadf8f115be99cf2696d11acc94c6b71bc6d60701c58204e5533bba) | 2 GEN to the maker |
+| never delivered, reclaimed | O6 | [0x36b945ff...](https://explorer-studio.genlayer.com/tx/0x36b945ff3db4db7f54ed452ee2b470e62d590e7cf1c0b8ae8c0503d3a3ca32c1) | 2 GEN back, the maker's stake to the buyer |
+
+Every pricing outcome was reached on the same register: exact (`100`, and `011` on the ladder, booked at its
+narrowest tier), outside (`000`), ambiguous (`110`, 0.5 GEN of the bond paid, C1 frozen, its shelf stake ejected)
+and unclear (`101` on a card declared a ladder whose middle tier is not broader). The shelf dropped C2 the moment it
+was closed on the register. Every stranger refusal was a signed transaction that moved nothing. At the end the
+register and the shelf each held 0, and every account had moved by exactly the money table less its own fees.
+
+The two false checks, said plainly: the dispute on O10 (a certified translation whose signed statement is only an
+image) was never carried by the validators, so the order was settled to the maker after its window; and the first
+attempt to close C3 was refused because O10 still held escrow. Both are explained in `tests/on_chain_v2.md`.
+The same page that read `ND` here read `NN` in an earlier rehearsal: a page in Latin-letter Persian sits on the
+edge of what "translated into Persian" means, and the readers do not always land on the same side.
+
+## Evidence, contract version 1
+
+The run below is of version 1 (GenVM v0.2), on its own register, which is no longer used.
 
 One run on GenLayer Studio (chain 61999) on 4 October 2026: 40 transactions in 40 steps, none sent a second time,
 59 of 59 checks true. Every step, with its transaction, vote tally and balance change, is in

@@ -1,6 +1,6 @@
 # Contracts
 
-Two contracts. `contracts/bracket.py` is the register. `contracts/fixtures/listing.py` is a consumer of it.
+This describes contract version 2 (milestone v1): GenVM v0.4, with delivery after a booking. Two contracts. `contracts/bracket.py` is the register. `contracts/fixtures/listing.py` is a consumer of it.
 
 Every method returns a JSON string. Amounts are decimal strings of atto (1 GEN is 10^18 atto). Addresses come back
 in lowercase. Card ids are `C1`, `C2`, ... and order ids are `O1`, `O2`, ..., assigned by the contract.
@@ -59,14 +59,89 @@ Refusals that ask no model return the value in the same transaction and
 A round in which the nodes agreed that no model could be reached is returned the same way; nothing is spent and
 the call may be made again. `quote` never raises.
 
-### `accept(order)`, `decline(order)`, `cancel(order)`
+### After a booking: the life of an order
 
-On a booked order only. `accept` and `decline` are for the maker of the order's card; `cancel` is for the buyer
-who placed it. `accept` pays the escrow to the maker; the other two send it back to the buyer.
+```
+booked --accept--> accepted --deliver--> delivered --release--> released
+   |                  |                      |-------settle----> settled      (anyone, after review_until)
+   |--cancel (buyer)  |--decline (maker)     '-------dispute---> judged       (verdict: delivered, not_delivered, unclear)
+   '--decline (maker) '--reclaim (buyer, after deliver_by) --> reclaimed
+```
 
-Return `{ok: true, order, card, status, paid, to}` with `status` `accepted`, `declined` or `cancelled`.
-A call by anybody else, on an order that is not booked, or on an order that does not exist, fails with an
-`[EXPECTED]` error and changes nothing.
+Every one of these calls carries no value and fails with an `[EXPECTED]` error that changes nothing when it is
+refused: a call by the wrong party, on an order in another status, on an order that does not exist, outside its
+window, or without a readable clock. Each returns `{ok: true, order, card, status, to_maker, to_buyer, maker,
+buyer}` when it ends an order, where `to_maker` and `to_buyer` are the escrow paid to each in this transaction.
+
+The stake on an accepted order and the bond on a dispute are each the order's price divided by 10, never less than
+0.01 GEN. Both are taken from credit (`deposit`) and both go back to credit, never straight to a wallet.
+
+### `accept(order)`
+
+The maker of the order's card, on a booked order, with at least the stake in credit. Returns
+`{ok: true, order, card, status: "accepted", stake, deliver_by, credit}`. `deliver_by` is 1,800 seconds after the
+transaction's clock. Nothing is paid.
+
+### `decline(order)`
+
+The maker, on a booked or accepted order. The escrow goes back to the buyer; a stake goes back to the maker's
+credit.
+
+### `cancel(order)`
+
+The buyer, on a booked order (before the maker accepts). The escrow goes back to the buyer.
+
+### `deliver(order, url)`
+
+The maker, on an accepted order, before `deliver_by`. `url` is `https://`, a lowercase host with a dot, then a path
+of letters, digits and `- . _ ~ /` only, at most 300 characters, with no empty, `.` or `..` segment. Returns
+`{ok: true, order, status: "delivered", url, review_until}`; `review_until` is 900 seconds later. The page is not
+read here.
+
+### `release(order)`
+
+The buyer, on a delivered order, at any time. The escrow is paid to the maker and the stake goes back to the
+maker's credit.
+
+### `settle(order)`
+
+Anybody, on a delivered order, once the clock is at or past `review_until`. The same money as `release`; the
+caller is written on the order as `settled_by` and paid nothing.
+
+### `reclaim(order)`
+
+The buyer, on an accepted order, once the clock is at or past `deliver_by`. The escrow goes back to the buyer and
+the maker's stake goes to the buyer's credit.
+
+### `dispute(order, reason)`
+
+The buyer, on a delivered order, before `review_until`, with at least the bond in credit. `reason` is 10 to 280
+characters of plain printable ASCII with no `<` or `>`, tidied like every other text. Every refusal comes before the
+page is fetched.
+
+One consensus round. Every validator fetches the page itself with `gl.nondet.web.get`, takes the visible text
+(tags removed, script and style text dropped, whitespace collapsed) and asks the question twice, with the terms
+first and with the page first. The agreed value is `{m, fp}`: `m` is one letter per asking (`D`, `N`, `U`, or `?`
+for an answer that could not be read), or a mark the contract writes without asking (`--` for a page that answered
+without a 2xx and readable text, `++` for more than 12,000 characters of text, `!!` for a page the network could not
+fetch); `fp` is the sha256 of the page text. Both are compared by exact equality.
+
+| mask | verdict | the escrow | the maker's stake | the buyer's bond |
+|---|---|---|---|---|
+| `DD` | `delivered` | to the maker | back to the maker | to the maker |
+| `NN`, `--`, or `!!` the second time | `not_delivered` | back to the buyer | to the buyer | back to the buyer |
+| anything else, `++` included | `unclear` | half to each, the odd atto to the buyer | back to the maker | back to the buyer |
+
+Returns `{ok: true, ..., verdict, delivery_mask, page_fp, dispute_bond, stake}` and ends the order. The first `!!`
+returns `{ok: false, order, status: "delivered", delivery_mask: "!!", fetch_failures: 1, reason}`: it is recorded on
+the order, no bond is taken, and the buyer may dispute again inside the window. A round in which the nodes agreed
+that no model could be reached returns `{ok: false, reason}` and changes nothing.
+
+### `deposit()` payable, `withdraw()`
+
+`deposit` adds the value sent to the sender's credit and returns `{ok: true, credit, added}`; a deposit of nothing
+is refused in the ring and returns `ok: false`. `withdraw` pays the sender the whole of its credit and returns
+`{ok: true, paid, to}`; it fails with an `[EXPECTED]` error when there is none.
 
 ### `revise_card(card, title, tiers_json, ladder)`
 
@@ -81,7 +156,7 @@ Fails with an `[EXPECTED]` error otherwise.
 
 ### `close_card(card)`
 
-The card's maker only, on an open card with no booked order. Returns `{ok: true, card, open: false, returned, to}`
+The card's maker only, on an open card with no order still holding escrow (booked, accepted or delivered). Returns `{ok: true, card, open: false, returned, to}`
 and sends what is left of the bond to the maker. Fails with an `[EXPECTED]` error otherwise.
 
 ## Bracket: views
@@ -99,6 +174,7 @@ Every view takes an id, an address or a number. List views return a bare JSON li
 | `orders_by(address)` | order ids of that buyer, newest first, the last 50 |
 | `ledger(count)` | the newest order rows of every card, newest first; at most 24 whatever is asked for |
 | `refusals()` | the 24 most recent refusals that asked no model: `{seq, by, card, reason, at}` |
+| `credit_of(address)` | `{address, credit}`: what that address may withdraw or stake |
 | `stats()` | the counters below |
 | `rule()` | the agreement rule in words, with every cap |
 
@@ -110,7 +186,8 @@ A card row:
  past_flags, digest, created_at}
 ```
 
-`orders` counts every judged quote; `booked` counts the orders that still hold escrow; `past_flags` counts the
+`orders` counts every judged quote; `booked` counts the orders that still hold escrow (booked, accepted or
+delivered); `past_flags` counts the
 flags on the cards this one was revised from; `digest` is the identity of the tiers (the ladder flag and each
 tier's words and price).
 
@@ -118,21 +195,27 @@ An order row:
 
 ```
 {order, card, buyer, maker, brief, brief_digest, outcome, mask, tier, price, paid, refunded,
- bond_paid, status, line, at, settled_at}
+ bond_paid, status, line, at, settled_at,
+ stake, accepted_at, deliver_by, url, delivered_at, review_until, dispute_bond, reason, verdict,
+ delivery_mask, page_fp, fetch_failures, to_maker, to_buyer, stake_to, bond_to, settled_by}
 ```
 
-`status` is `booked`, `accepted`, `declined`, `cancelled` or `refunded`. `brief` is the text as it was judged.
+`status` is `booked`, `accepted`, `delivered`, `released`, `settled`, `judged`, `reclaimed`, `declined`,
+`cancelled` or `refunded`. `stake_to` and `bond_to` name the address each went to. `brief` is the text as it was judged.
 `brief_digest` is the sha256 of that text in lowercase with single spaces. `at` and `settled_at` are seconds since
 1970 on the transaction's own clock.
 
 `stats()`:
 
 ```
-{cards, orders, refusals, exact, outside, ambiguous, unclear, accepted, declined, cancelled, booked,
- open_cards, frozen_cards, flags, revisions, held_bonds, held_escrow, paid_to_makers, bond_paid_out}
+{cards, orders, refusals, now, exact, outside, ambiguous, unclear, accepted, delivered, released, settled,
+ judged, reclaimed, declined, cancelled, judged_delivered, judged_not_delivered, judged_unclear,
+ fetch_failures, live, open_cards, frozen_cards, flags, revisions, held_bonds, held_escrow, held_stakes,
+ credit_total, paid_to_makers, bond_paid_out, held}
 ```
 
-`held_bonds` plus `held_escrow` is everything the contract holds.
+`held` is `held_bonds + held_escrow + held_stakes + credit_total`, everything the contract holds. `now` is the
+transaction clock of the read, in seconds.
 
 ## Listing: the consumer
 
@@ -144,5 +227,5 @@ Deployed with one argument, the Bracket address. Deployment fails if that addres
 | `withdraw(card)` | the maker who staked it | the stake goes back, while the card carries no flag |
 | `eject(card)` | anybody but that maker | allowed once the card carries a flag; the stake is paid to the caller |
 | `entry(card)` view | | `{card, maker, stake, state, to, why}` with `state` `featured`, `withdrawn` or `ejected` |
-| `shelf()` view | | the ids staked here and not yet withdrawn or ejected, newest first. A card its maker closes or revises on the register stays listed until the maker withdraws: a closed card takes no briefs, so it can never be flagged |
+| `shelf()` view | | the ids staked here, not yet withdrawn or ejected, and open on the register, newest first, among the 24 most recent entries. A card its maker closes or revises leaves the shelf at once; its stake can still be withdrawn (or ejected, if it carries a flag) |
 | `terms()` view | | the bound register and the rule in words |

@@ -1,0 +1,462 @@
+# Bracket contract version 2: the on-chain run. Part 1, the run as it went.
+[22:14:36] M   0x2721d71db4019d7E034964d8E7e819a3be01a024  a translator: publishes the rate cards, features them, accepts, delivers, closes
+           B1  0x177463DCa4AC094ACe31e3fE558130Ba3fd97DCA  the first buyer: releases one delivery, disputes two, finds the overlap
+           B2  0x125a6E6AB6E44F8Ae977bB27A45e3a3748f669C7  the second buyer: disputes one delivery, waits out one window, reclaims an order never delivered
+           S   0x494CE6D4E00Eb3E898C7084d2215D586322Ca1AE  a stranger who buys nothing: tries what it may not, settles an order whose window passed, ejects the flagged card
+           pages https://raw.githubusercontent.com/hossein6191/bracket/2b242db297b2889cef40b71a744731ffad891070/deliveries/
+
+[22:14:36] ---- A: deploy, cards, the shelf
+      [22:15:18] M deploy  0xa5936ae7df50e677f3df74481afaf5e6a58664b8d07d5d66af3d91ce85206024  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 79331250003529  0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1
+      [22:15:58] M deploy  0xc6674a63bde34839d37ac644cbe1621c7e07dcd8ffd2acd8c7a63936e2be52fe  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78737500002823  0x9d0c505524734821b96D4C478436D6b978365E8a
+PASS  M deploys contracts/bracket.py on GenVM v0.4 with quoted fees: FINALIZED, FINISHED_WITH_RETURN  - 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1  4 agree, 0 disagree, 1 idle
+PASS  M deploys contracts/fixtures/listing.py bound to the register: FINALIZED, FINISHED_WITH_RETURN  - 0x9d0c505524734821b96D4C478436D6b978365E8a  3 agree, 0 disagree, 2 idle
+PASS  the shelf names the register it was bound to  - {"register":"0x0d553e4f77c9fa024d68956b2eb41051ea1d76d1","entries":0,"min_stake":"1000000000000000000","feature":"the ma
+      [22:16:37] S deposit()  0x46f35a99ecff7b9390ad93024b00259820bcd185050c41feb4bf82ebde393879  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78630250003529
+PASS  S deposits nothing: refused in the ring, nothing taken  - 4 agree, 0 disagree, 1 idle
+      [22:17:16] M publish_card(English to Persian tra, [{"text":"General text, 0) +0.5 GEN  0x02de00d7a4c8256ca40ff244a20df96109155a8ee2769526de57da7d086ac7c8  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126307000002823
+PASS  M publishes C1 with a 0.5 GEN bond: refused and the bond comes back in the same transaction  - 3 agree, 0 disagree, 2 idle
+      [22:17:56] M publish_card(English to Persian tra, [{"text":"General text, 0) +2 GEN  0x6092089045ab60df489646ac49cc1c093fdc13f1b7a4de630a6a8aee65afcb9f  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638750002823
+PASS  M publishes C1, three tiers that are meant not to overlap, with a 2 GEN bond  - 3 agree, 0 disagree, 2 idle
+      [22:18:34] M publish_card(Editing of English tex, [{"text":"Proofreading, 1) +1 GEN  0xaf716070dc2430c0dfdb94eea1a75b068f9cddb85b54d2f655534a24d268cf9c  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638500002823
+PASS  M publishes C2, a ladder card, with a 1 GEN bond  - 3 agree, 0 disagree, 2 idle
+      [22:19:14] M feature(C1) +1 GEN  0x914bd2df82e768a46177f8a835229dcb1a5ad47928f197a04d6457acb7a8c0c1  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78631000002823
+PASS  M stakes 1 GEN to feature C1 on the shelf  - 3 agree, 0 disagree, 2 idle
+      [22:19:54] M feature(C2) +1 GEN  0x7c468c263ff1296b6512577fc431684d304b7d1fc2c11fabfc78f4d785dfd688  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78631500002823
+PASS  M stakes 1 GEN to feature C2 on the shelf  - 3 agree, 0 disagree, 2 idle
+PASS  the shelf lists both cards, newest first, read from the register under each entry  - ["C2","C1"]
+      [22:20:34] S eject(C1)  0xe34f28607cb106bb566449fdf3a7ffbbd25bf23495c72c54fa6b180422e39bd6  FINALIZED FINISHED_WITH_ERROR  4 agree, 0 disagree, 1 idle  fee 78628000003529
+PASS  S cannot eject a clean card  - [EXPECTED] C1 carries no flag on the register; a featured card is ejected only once two of its tiers
+
+[22:20:34] ---- B: six briefs that tier 1 covers, booked; refusals that ask no model
+      [22:21:34] B1 quote(C1, Please translate my 80) +8 GEN  0xb6f29569a01ecb61a13d9ecfd75896dfa135fa66032f82b90358e7de3dbecb9b  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 252696000005294
+PASS  B1: "e my 80-word email to my landlord about a broken heater..." is booked at tier 1, 2 GEN held, 6 GEN back  - O1 100  3 agree, 0 disagree, 2 idle
+      [22:22:28] B1 quote(C1, Please translate a 60-) +8 GEN  0xa2889248794672b64d0818adf5839c3cac69bac9c165766505e3927907da430c  FINALIZED FINISHED_WITH_RETURN  3 agree, 1 disagree, 1 idle  fee 126363500002823
+PASS  B1: "e a 60-word thank-you note to my neighbours from Englis..." is booked at tier 1, 2 GEN held, 6 GEN back  - O2 100  3 agree, 1 disagree, 1 idle
+      [22:23:41] B1 quote(C1, Please translate my 70) +8 GEN  0xed268db0527d21d46da120deca6000bdbdda1980b9e612adca65b1e74a39c2b0  FINALIZED FINISHED_WITH_RETURN  1 agree, 3 disagree, 1 idle  fee 505511250010235
+      the validators did not carry that round (1 agree, 3 disagree, 1 idle), so nothing was stored; sending it again
+      [22:24:45] B1 quote(C1, Please translate my 70) +8 GEN  0xe653c3800de540fbf7d86de8a2186e33eef338fe3f06c46f177c3e8318ddf110  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 252851750005292
+PASS  B1: "e my 70-word apology email to a customer about a late d..." is booked at tier 1, 2 GEN held, 6 GEN back  - O3 100  1 agree, 3 disagree, 1 idle, then 3 agree, 0 disagree, 2 idle
+      [22:25:49] B2 quote(C1, Please translate my 50) +8 GEN  0x8aeb6dfcb1b51b7f5bae157f0bf18528ac31faf3708c202ca033e31b380dbadf  FINALIZED FINISHED_WITH_RETURN  3 agree, 1 disagree, 1 idle  fee 252852750005294
+PASS  B2: "e my 50-word invitation to a birthday dinner from Engli..." is booked at tier 1, 2 GEN held, 6 GEN back  - O4 100  3 agree, 1 disagree, 1 idle
+      [22:26:38] B2 quote(C1, Please translate my 70) +8 GEN  0x5df0a7510c5a10941e4dc457041ff1eaa1d5660d603f8b84e522ddff9fa23395  FINALIZED FINISHED_WITH_RETURN  3 agree, 1 disagree, 1 idle  fee 126364250002823
+PASS  B2: "e my 70-word message to my son's teacher about his abse..." is booked at tier 1, 2 GEN held, 6 GEN back  - O5 100  3 agree, 1 disagree, 1 idle
+      [22:27:27] B2 quote(C1, Please translate my 40) +8 GEN  0xa56acfe44fd5b3ec32381f44fc2f47454fdf1444f92bc2a61e2da2e1ceeaa36b  FINALIZED FINISHED_WITH_RETURN  3 agree, 1 disagree, 1 idle  fee 126365750002823
+PASS  B2: "e my 40-word note to a delivery driver about where to l..." is booked at tier 1, 2 GEN held, 6 GEN back  - O6 100  3 agree, 1 disagree, 1 idle
+      [22:28:11] M quote(C1, Translate a 9000-word ) +8 GEN  0x12f83d46ceb9253d86c8cd32e6e62a931ef033c76f54941200529dd6f1b22175  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 126306500003529
+PASS  M quotes their own card: refused, the 8 GEN back  - 4 agree, 0 disagree, 1 idle
+      [22:28:50] B1 quote(C1, Translate a 9000-word ) +5 GEN  0xac62dc418f5ded5b825bcecd48cccfee36bc218e555d9df89404e33ed6b0fe96  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126307250002823
+PASS  B1 sends 5 GEN instead of the top price: refused, the 5 GEN back  - 3 agree, 0 disagree, 2 idle
+      [22:29:28] B2 quote(C1, Please translate my 80) +8 GEN  0x4bf8f51fe42764eee5fe4d2c698e4640626a192e7d0b0da3c629c4738716b7e0  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126307250002823
+PASS  B2 sends a brief already judged on C1: refused, the 8 GEN back  - 3 agree, 0 disagree, 2 idle
+      [22:30:07] M accept(O6)  0xa95f13bfe745d4f5c4c06801cf3eaf6217f3e24bb756b996d7a821aa8bfc83e7  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  M accepts before depositing any credit: refused, the stake must come from credit  - [EXPECTED] accepting O6 stakes 200000000000000000 atto of credit and this address holds 0; deposit() first
+      [22:30:45] M deposit() +1.5 GEN  0x7c39d2f0d7415269dbdeaab115cc7e9a2746a56073b2f025b8f57131cfe1a0b3  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78630750002823
+PASS  M deposits 1.5 GEN of credit for stakes and dispute bonds  - 3 agree, 0 disagree, 2 idle
+      [22:31:26] B1 deposit() +1 GEN  0x4a33f651e41291394601775c34ac4a6dd4470f983a039387d90d169357075a35  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78630000003529
+PASS  B1 deposits 1 GEN of credit for stakes and dispute bonds  - 4 agree, 0 disagree, 1 idle
+      [22:32:12] B2 deposit() +1 GEN  0x06942796e6c3f2e100a6aba41e82db0b858083e3cb2613da5831080fe058c03d  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78630000002823
+PASS  B2 deposits 1 GEN of credit for stakes and dispute bonds  - 3 agree, 0 disagree, 2 idle
+
+[22:32:12] ---- C: accept, deliver, release and dispute
+      [22:32:54] S accept(O6)  0x97f1e38f29fda60451095dce971f8a5d9668fd8cf53eb8d3c709cc7d07db0d7e  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  S accepts somebody else's order: refused  - [EXPECTED] only the maker of C1 may accept O6
+      [22:33:34] M accept(O6)  0xc9a06aeebc25fc935a81dfef48e886b41fdaa423a3706d0472b10b268c2edafc  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78639750003529
+PASS  M accepts O6, staking 0.2 GEN of credit; nothing is paid yet  - 4 agree, 0 disagree, 1 idle
+      [22:34:15] B2 cancel(O6)  0xaae0595e5f5ed841bc155eb7eba1b373eb565bd0ae4dc152b701c6c976e8e254  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  B2 cannot cancel once the maker has accepted and staked  - [EXPECTED] O6 is accepted; this call needs an order that is booked
+      [22:35:00] B2 reclaim(O6)  0x69ef7c93bd3ebc04fbc15907350a852c3b40d79c3278667b8cc54a9431668a1e  FINALIZED FINISHED_WITH_ERROR  4 agree, 0 disagree, 1 idle  fee 78628000003529
+PASS  B2 cannot reclaim before the delivery deadline  - [EXPECTED] the work on O6 is due for another 1719 seconds
+      [22:35:40] M accept(O5)  0xd48237cc63d06655b5c40fbd968eb385e5feea03ad71712aa03cee7ba72a36a0  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638250002823
+PASS  M accepts O5, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+      [22:36:20] M deliver(O5, http://example.com/wor)  0xb27ba80e65efd00ce02d96f31a3b177da16cf4bd82e0bfc586684a4641811697  FINALIZED FINISHED_WITH_ERROR  4 agree, 0 disagree, 1 idle  fee 78628000003529
+PASS  M names a plain http page: refused  - [EXPECTED] the delivery address starts with https://
+      [22:36:57] S deliver(O5, https://raw.githubuser)  0xc8404310379ff65c59efe175507677e7b80c628e69373173e9ccebf9e69e6427  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  S delivers on somebody else's order: refused  - [EXPECTED] only the maker of C1 may deliver O5
+      [22:37:35] M deliver(O5, https://raw.githubuser)  0x83be80e9aeb1c2e39ab0efc01c71da52326f65493f2e1709bba1147d0e77478c  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78639250003529
+PASS  M delivers O5: absence-message.html, and the buyer's 15-minute review window starts  - 4 agree, 0 disagree, 1 idle
+      [22:38:15] S settle(O5)  0x42e8676295545f62ee4716a170e4b07841138a8e7ed4d30f57a2c4ece26f7750  FINALIZED FINISHED_WITH_ERROR  4 agree, 0 disagree, 1 idle  fee 78628000003529
+PASS  S settles inside the review window: refused, the window is still open  - [EXPECTED] the review window of O5 is open for another 861 seconds
+      [22:38:56] M accept(O1)  0xcd34bf1260d0f4cd87b6cb2078e8474c52001e2fe31010cb101e0ab207565e9c  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638000002823
+PASS  M accepts O1, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+      [22:39:36] M deliver(O1, https://raw.githubuser)  0xbfa0615b62c2b05cb0afe5ff70c0bd9abc0fad77c07f84db02e7707ba48eb5ec  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638000002823
+PASS  M delivers O1: heater-email.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+      [22:40:16] S release(O1)  0xc5cbc7ab2f2143377f9e6932b4a0ece0fc23e934c1ef9f3113eb04ff56072896  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  S releases somebody else's delivery: refused  - [EXPECTED] only the buyer who placed O1 may release it
+      [22:41:02] M decline(O1)  0x3ac2acef428ac6e65202e9b8b5a305302c78fd2c641c08931c85b70ab9a3124c  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  M cannot decline once the work is delivered  - [EXPECTED] O1 is delivered; this call needs an order that is booked or accepted
+      [22:41:42] B1 release(O1)  0xb2662e2e3ddee7a932894afbaa3385163917ce7e1396a182633a952b7b870c5d  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 126326750003529
+PASS  B1 releases O1: the maker is paid the 2 GEN escrow, the stake goes back to the maker's credit  - 4 agree, 0 disagree, 1 idle
+      [22:42:26] B1 dispute(O1, Changed my mind after )  0x0eb879a7fb932edb95622448e2f7cf304ec87e072402e0348b66db0f130d0069  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  B1 disputes an order already released: refused  - [EXPECTED] O1 is released; this call needs an order that is delivered
+      [22:43:05] M accept(O2)  0xfa90593e10cab8a8b18bd6ad8378c6aacc81c9e033af268ef012d4d6fd96abab  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78638000003529
+PASS  M accepts O2, staking 0.2 GEN of credit; nothing is paid yet  - 4 agree, 0 disagree, 1 idle
+      [22:43:44] M deliver(O2, https://raw.githubuser)  0x5f9550cc1b2c826b807c00a04c26fd72b4dbe8d03f15ad9ea43e7456c9a95e12  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638000002823
+PASS  M delivers O2: thank-you-note.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+      [22:44:23] S dispute(O2, The note was not trans)  0xc30cf154535de232287aacb4bb6593e1174930f39fb59a215c5aeeefac4878c7  FINALIZED FINISHED_WITH_ERROR  4 agree, 0 disagree, 1 idle  fee 78628000003529
+PASS  S disputes somebody else's delivery: refused before the page is read  - [EXPECTED] only the buyer who placed O2 may dispute it
+      [22:45:09] B1 dispute(O2, The note was not trans)  0xdba08fc091e791dd61303ebb2e30feff17f058a2b49a407dd3cc2ee9ba2d7809  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126644750002823
+PASS  B1 disputes O2 (thank-you-note.html): the validators fetch the page and read it in both orders, verdict delivered (expected delivered), mask DD, page sha256 4859ffc52423...  - 3 agree, 0 disagree, 2 idle
+      [22:45:51] M accept(O3)  0xb4653bb8306f369928d694d2bbe572d932d506da041d22d2ae0885be142572f4  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638250002823
+PASS  M accepts O3, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+      [22:46:34] M deliver(O3, https://raw.githubuser)  0xe69d5b9701974c874bdd777789c6ef97a1b0726076bbbac7429b49147adf2a79  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638000002823
+PASS  M delivers O3: apology-email.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+      [22:47:25] B1 dispute(O3, The page has my Englis)  0x61cc8cf9de7a795568aaf86b46cabfd94c2fbae1647406aee59f93dcc76cbdc4  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126644500002823
+PASS  B1 disputes O3 (apology-email.html): the validators fetch the page and read it in both orders, verdict not_delivered (expected not_delivered), mask NN, page sha256 3ce5d59b022b...  - 3 agree, 0 disagree, 2 idle
+      [22:48:04] M accept(O4)  0x2c1a7f949fc19a76a51980ac63878ecbb5c798bfa366cb97c44848cb09cab3fb  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638000002823
+PASS  M accepts O4, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+      [22:48:44] M deliver(O4, https://raw.githubuser)  0x5ed3e969b8d3ab9738dba9ec6f26a48efb2dd338509bed413b9bfb2c48926b59  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78638000002823
+PASS  M delivers O4: dinner-invitation.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+      [22:49:48] B2 dispute(O4, I expected Persian scr)  0xe9f444b6ac9f1d05e79d953f98e65dcf22c25d463c7169c5235af6d9246a2766  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 255434500004586
+PASS  B2 disputes O4 (dinner-invitation.html): the validators fetch the page and read it in both orders, verdict unclear (expected delivered or not_delivered or unclear), mask ND, page sha256 e1da4bb2c34b...  - 3 agree, 0 disagree, 2 idle
+
+[22:49:49] ---- D: the pricing outcomes, while the windows run
+      [22:50:39] B1 quote(C1, Translate a 9000-word ) +8 GEN  0x5eca646979d8dfdd1c5a1e514c6b32d255c7252157ee4fca9a70126821b84466  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126365000002823
+PASS  B1: a 9000-word manual is outside every tier: the whole 8 GEN back  - O7 000  3 agree, 0 disagree, 2 idle
+      [22:52:03] B2 quote(C1, Please translate a 550) +8 GEN  0x02e3a01f440b6193bfc99687a31fd8815116cfe03696c2da353bed5d45198bd3  FINALIZED FINISHED_WITH_RETURN  3 agree, 1 disagree, 1 idle  fee 505530500010235
+PASS  B2: a 550-word product page, which the two orders may not read alike, comes to ambiguous (mask 110)  - O8 3 agree, 1 disagree, 1 idle
+PASS  the product page itself was read as an overlap, so the overlap is shown by it: 0.5 GEN of the bond paid and C1 frozen  - 110
+      [22:52:43] B2 quote(C1, Please correct the spe) +8 GEN  0x4b6ad0c248f958579bf0ca2df9a03ec83c95183b903c10867181d869fb99cf96  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126307500002823
+PASS  B2 quotes the frozen C1: refused, the 8 GEN back, no model asked  - 3 agree, 0 disagree, 2 idle
+      [22:53:36] B1 quote(C2, Please correct the spe) +6 GEN  0xbdd6c8aa906bbccfc885a8cf45f9edb2bcfe32f61feb2da0e0b58ef8d732310e  FINALIZED FINISHED_WITH_RETURN  3 agree, 1 disagree, 1 idle  fee 126365000002823
+PASS  B1 on the ladder C2: tiers 2 and 3 cover the essay, booked at tier 2, the narrowest: 3 GEN held, 3 GEN back  - O9 011  3 agree, 1 disagree, 1 idle
+      [22:54:16] B1 cancel(O9)  0x7c2bc48374c1e65d5b706eb761ce618e162e37a403c493fc9bab12f10715ae17  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126324750002823
+PASS  B1 cancels the essay order before the maker accepts: the 3 GEN back  - 3 agree, 0 disagree, 2 idle
+
+[22:54:16] ---- E: the flag moves the stake on the shelf
+      [22:54:56] M withdraw(C1)  0xa59470cfbf0cad455a57d125ac5a28723c0fca1612414d2e1dbc0c02415bb7ec  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  M can no longer withdraw the stake on the flagged C1  - [EXPECTED] C1 carries a flag on the register, so its stake can no longer be withdrawn; it is paid to
+      [22:55:36] M eject(C1)  0x6e0d17a33e1f912d6b93a5b7977cc1af2e1b3d5f1840d45ce020383ddb9dc09d  FINALIZED FINISHED_WITH_ERROR  4 agree, 0 disagree, 1 idle  fee 78628000003529
+PASS  M cannot eject their own card  - [EXPECTED] the maker who staked C1 may not eject it
+      [22:56:16] S eject(C1)  0x8d47e3896766d40aa087bce3bff076821ef72e75e2b0d9e4c0372c0ff0f105a3  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 126306000003529
+PASS  S ejects C1 and is paid the 1 GEN stake  - 4 agree, 0 disagree, 1 idle
+
+[22:56:17] ---- F: the windows end
+      [22:56:58] S settle(O5)  0x533c989a2dadf8f115be99cf2696d11acc94c6b71bc6d60701c58204e5533bba  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126326500002823
+PASS  S settles O5 once its review window has passed with no dispute: the maker is paid 2 GEN, S nothing  - 3 agree, 0 disagree, 2 idle
+      [22:57:44] S reclaim(O6)  0x72306eac3b99cdd1f202d3a6f5c50e3797bffc9b9d43b0c8348228662c0bdf14  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  S reclaims somebody else's order: refused  - [EXPECTED] only the buyer who placed O6 may reclaim it
+      [22:57:45] waiting 332 s, by the chain clock, for the delivery deadline of O6
+      [23:03:58] M deliver(O6, https://raw.githubuser)  0x7fe7f29b3538f9b9029f3b9d833c2377b1658506afc3a1a81431663592bc0b5c  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  M delivers O6 after its deadline: refused  - [EXPECTED] the work on O6 was due by 1795734176; the buyer may now reclaim the escrow
+      [23:04:37] B2 reclaim(O6)  0x36b945ff3db4db7f54ed452ee2b470e62d590e7cf1c0b8ae8c0503d3a3ca32c1  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126325500002823
+PASS  B2 reclaims O6, never delivered: the 2 GEN escrow back, and the maker's 0.2 GEN stake to B2's credit  - 3 agree, 0 disagree, 2 idle
+
+[23:04:37] ---- G: close everything
+PASS  the shelf lists C2 alone: C1 was ejected  - ["C2"]
+      [23:05:17] M close_card(C2)  0x45278c42ed9096c2c502f38e38783dd8378312c8574713495ecb2e17d7881173  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126313500002823
+PASS  M closes C2 and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+PASS  the shelf drops C2 the moment the register closes it, before its stake is withdrawn (the version 1 shelf kept it)  - []
+      [23:05:57] M withdraw(C2)  0x7d2d05fee8b2e02f4c11502fd9d924af5cb0749f6016798bc901d9058e21cc0b  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126306000002823
+PASS  M withdraws the 1 GEN stake on the closed, unflagged C2  - 3 agree, 0 disagree, 2 idle
+      [23:06:37] M close_card(C1)  0xe0a20a812890278866cd738bf4df2377a3b31579ee1c555f14ed3f250cbaf54a  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 126313500003529
+PASS  M closes the frozen C1 and the 1.5 GEN left of its bond comes back  - 4 agree, 0 disagree, 1 idle
+      [23:07:21] M withdraw()  0xb43a8b0cd9b14d09d21b858d38b5dd3f3d49df4d443686c8224d573ce85fef46  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126305000002823
+PASS  M withdraws its 1.3 GEN of credit  - 3 agree, 0 disagree, 2 idle
+      [23:08:01] B1 withdraw()  0xd34d1884c6d1d3e1b4384d0321e00c910b3f83a93e022afce91e0398df2af209  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126305000002823
+PASS  B1 withdraws its 1 GEN of credit  - 3 agree, 0 disagree, 2 idle
+      [23:08:42] B2 withdraw()  0x95c75739473441df1b0c7d975df66eb9759de44ced5311cca445905ea285bd13  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126305000002823
+PASS  B2 withdraws its 1.2 GEN of credit  - 3 agree, 0 disagree, 2 idle
+      [23:09:20] S withdraw()  0x7c38dd8ef8b4ecb9e4ce302cf11ce82ada7f97e2e6eab01375601d97e827632a  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+PASS  S withdraws credit it never had: refused  - [EXPECTED] this address holds no credit
+
+[23:09:20] ---- H: views, code and money
+PASS  stats(): every order ended, nothing held, and one of each delivery ending  - {"cards":2,"orders":9,"refusals":6,"now":1795734560,"exact":7,"outside":1,"ambiguous":1,"unclear":0,"accepted":6,"delivered":5,"released":1,"settled":1,"judged":3,"reclaimed":1,"declined":0,"cancelled":1,"judged_delivered":1,"judged_not_delivered":1,"judged_unclear":1,"fetch_failures":0,"live":0,"open_cards":0,"frozen_cards":0,"flags":1,"revisions":0,"held_bonds":"0","held_escrow":"0","held_stakes
+PASS  order rows: released, judged three times, settled by S, reclaimed with the stake to B2  - O1 released  , O2 judged delivered DD, O3 judged not_delivered NN, O4 judged unclear ND, O5 settled  , O6 reclaimed  , O9 cancelled  
+PASS  refusals(): the payable refusals are kept in the ring, each with its sender  - C1 is frozen: two of its tiers | this brief was already judged  | a quote on C1 is sent with exa | the maker of C1 may not quote  | the ambiguity bond is the valu | a deposit is sent with a value
+PASS  rule(): the delivery rule in words, with both windows  - accept,deliver,dispute,delivered,not_delivered,unclear,settle,reclaim,once
+PASS  the register's own balance is zero  - 0
+PASS  the shelf's own balance is zero  - 0
+PASS  the code deployed at 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1 is byte for byte contracts/bracket.py  - 89731 bytes, sha256 e3f83cbb49b9a426ca28115bdab53ea3776d4cd88662120f70c66d1515e9c85e
+PASS  the code deployed at 0x9d0c505524734821b96D4C478436D6b978365E8a is byte for byte fixtures/listing.py  - 13776 bytes, sha256 d4e3ddb8d6cc8219d7a6a73b3196735937cf3a8f11442e9e1800f6034b8f7127
+PASS  over the run every account ends exactly where the money table says, less exactly the fees its own transactions paid  - M 5.29735411974991 (table 5.3, fees 0.002645880250090338)  B1 -4.002305963500054 (table -4, fees 0.002305963500053286)  B2 -2.3020076790000465 (table -2.3, fees 0.002007679000046228)  S 0.9990397132499654 (table 1, fees 0.000960286750034583)
+PASS  every one of the 67 transactions is FINALIZED with an execution result of FINISHED_WITH_RETURN or FINISHED_WITH_ERROR, and every one paid a fee
+
+[23:09:55] ---- I: a delivery the page text cannot decide
+      [23:10:33] M publish_card(English to Persian tra, [{"text":"General text, 0) +1 GEN  0xd66f93496324098120907bbdfba819c5c04c6abbccfbfa5ed094eb0dbf9346a2  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126307250002823
+PASS  M publishes C1's flagged tiers again: refused, the bond back  - 3 agree, 0 disagree, 2 idle
+      [23:11:12] M publish_card(English to Persian tra, [{"text":"General text, 0) +1 GEN  0xfb7e4e9bcfecd874ae3cc8ba8f7c26c2600a980083cc28ab1806ca58cea02f1a  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78638250003529
+PASS  M publishes C3, C1 with tier 2 made to start at 601 words, with a 1 GEN bond  - 4 agree, 0 disagree, 1 idle
+      [23:11:51] M deposit() +1 GEN  0xe8a56a7961a8e3a9740c9309de3bab8d6663615bc78c303bdb77363924a3915b  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78629000003529
+PASS  M deposits 1 GEN of credit  - 4 agree, 0 disagree, 1 idle
+      [23:12:33] B1 deposit() +1 GEN  0x53a85c5655b7fb6416305a920a979726623aa6ce653b131ea230b682e851f88e  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78629000003529
+PASS  B1 deposits 1 GEN of credit  - 4 agree, 0 disagree, 1 idle
+      [23:13:22] B1 quote(C3, I need a certified tra) +8 GEN  0x45ab29989b7bf2570c50bf6e2e2df57da0c28aba1fa8dbc9bc5075390d4b31ce  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78690500002823
+PASS  B1: a certified translation of a two-page diploma is booked at tier 3, the whole 8 GEN held  - O10 001  3 agree, 0 disagree, 2 idle
+      [23:14:05] M accept(O10)  0x40cfa868f536107df05be1ff606cfd6013c0030ad0453d392e7f83ea6bde5bde  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78638500003529
+PASS  M accepts O10, staking 0.8 GEN of credit  - 4 agree, 0 disagree, 1 idle
+      [23:14:46] M deliver(O10, https://raw.githubuser)  0x653fde5b07e9d5334589649620fc9b651390df41fef5ae043c5ba25bc23091ae  FINALIZED FINISHED_WITH_RETURN  5 agree, 0 disagree, 0 idle  fee 78638250004235
+PASS  M delivers O10: certified-diploma.html, the translation in text and the signed statement only as an image  - 5 agree, 0 disagree, 0 idle
+      [23:17:14] B1 dispute(O10, The signed statement i)  0xc809a9e6fa48320b37e7bc7e22446f748595258e061e0178857c3420b3695ec7  FINALIZED FINISHED_WITH_RETURN  0 agree, 3 disagree, 2 idle  fee 513014500009529
+      the validators did not carry that round (0 agree, 3 disagree, 2 idle), so nothing was stored; sending it again
+      [23:20:03] B1 dispute(O10, The signed statement i)  0xe0d58863547e01776a56a6342f4b5db4ae7c9b3696ac8ccafbf70798f6106e6d  FINALIZED FINISHED_WITH_RETURN  0 agree, 3 disagree, 2 idle  fee 515184500010235
+      the validators did not carry that round (0 agree, 3 disagree, 2 idle), so nothing was stored; sending it again
+      [23:20:58] B1 dispute(O10, The signed statement i)  0x201977e45ccd304e8eefac4b3586fc3f52d750a4892d0cb2abc7dd0fffd55d8b  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 78812000002823
+FAIL  B1 disputes O10: verdict undefined, mask undefined, page sha256 undefined..., and the money followed the verdict  - 0 agree, 3 disagree, 2 idle, then 0 agree, 3 disagree, 2 idle, then 3 agree, 0 disagree, 2 idle
+PASS  over the run the disputes came to every one of the three verdicts: {"thanks":"delivered","apology":"not_delivered","invite":"unclear"}
+FAIL  over the run the quotes came to every pricing outcome: exact, outside, ambiguous
+      [23:21:40] M withdraw()  0x7334ea89620c8ac34b28f11c22b8d63e5d60282af83b44b1482d3dbc6c19c805  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126305000002823
+PASS  M withdraws its 0.2 GEN of credit  - 3 agree, 0 disagree, 2 idle
+      [23:22:20] B1 withdraw()  0x1a28a47b232d5a6da2c64d05b187755c14b3d95f69c2f97bf38fb05c54302137  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126305000002823
+PASS  B1 withdraws its 1 GEN of credit  - 3 agree, 0 disagree, 2 idle
+      [23:22:59] M close_card(C3)  0xce4aafc1291ded8074a0c4771c6bca564167d6192797a2c6838aba9a1353229e  FINALIZED FINISHED_WITH_ERROR  3 agree, 0 disagree, 2 idle  fee 78628000002823
+FAIL  M closes C3 and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+FAIL  stats() at the very end: nothing held, every order ended  - {"cards":3,"orders":10,"refusals":7,"now":1795735582,"exact":8,"outside":1,"ambiguous":1,"unclear":0,"accepted":7,"delivered":6,"released":1,"settled":1,"judged":3,"reclaimed":1,"declined":0,"cancelled":1,"judged_delivered":1,"judged_not_delivered":1,"judged_unclear":1,"fetch_failures":0,"live":1,"o
+FAIL  the register's own balance is zero at the very end  - 9800000000000000000
+FAIL  over the whole run, phase I included, every account ends exactly where the money table says, less exactly the fees its own transactions paid  - M 3.4967083354998865 (table 4.5, fees 0.003291664500113629)  B1 -12.003696599000085 (table -12, fees 0.003696599000085048)  B2 -2.3020076790000465 (table -2.3, fees 0.002007679000046228)  S 0.9990397132499654 (table 1, fees 0.000960286750034583)
+PASS  every one of the 80 transactions is FINALIZED with an execution result, and every one paid a fee
+
+92 passed, 6 failed
+Bracket: 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1  Listing: 0x9d0c505524734821b96D4C478436D6b978365E8a
+transactions: 80 in 77 steps; sent a second time: quote_apology, dispute_diploma
+fees paid, atto: {"m":"3291664500113629","b1":"3696599000085048","b2":"2007679000046228","s":"960286750034583"}
+
+# Part 2: RESUME=1 after phase I's dispute was never carried and C3 could not yet be closed; the order is settled and the run finishes. Steps already made are not sent again; their checks are re-read from the record.
+[01:02:31] M   0x2721d71db4019d7E034964d8E7e819a3be01a024  a translator: publishes the rate cards, features them, accepts, delivers, closes
+           B1  0x177463DCa4AC094ACe31e3fE558130Ba3fd97DCA  the first buyer: releases one delivery, disputes two, finds the overlap
+           B2  0x125a6E6AB6E44F8Ae977bB27A45e3a3748f669C7  the second buyer: disputes one delivery, waits out one window, reclaims an order never delivered
+           S   0x494CE6D4E00Eb3E898C7084d2215D586322Ca1AE  a stranger who buys nothing: tries what it may not, settles an order whose window passed, ejects the flagged card
+           pages https://raw.githubusercontent.com/hossein6191/bracket/2b242db297b2889cef40b71a744731ffad891070/deliveries/
+
+[01:02:31] ---- A: deploy, cards, the shelf
+PASS  M deploys contracts/bracket.py on GenVM v0.4 with quoted fees: FINALIZED, FINISHED_WITH_RETURN  - 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1  4 agree, 0 disagree, 1 idle
+PASS  M deploys contracts/fixtures/listing.py bound to the register: FINALIZED, FINISHED_WITH_RETURN  - 0x9d0c505524734821b96D4C478436D6b978365E8a  3 agree, 0 disagree, 2 idle
+PASS  the shelf names the register it was bound to  - {"register":"0x0d553e4f77c9fa024d68956b2eb41051ea1d76d1","entries":0,"min_stake":"1000000000000000000","feature":"the ma
+PASS  S deposits nothing: refused in the ring, nothing taken  - 4 agree, 0 disagree, 1 idle
+PASS  M publishes C1 with a 0.5 GEN bond: refused and the bond comes back in the same transaction  - 3 agree, 0 disagree, 2 idle
+PASS  M publishes C1, three tiers that are meant not to overlap, with a 2 GEN bond  - 3 agree, 0 disagree, 2 idle
+PASS  M publishes C2, a ladder card, with a 1 GEN bond  - 3 agree, 0 disagree, 2 idle
+PASS  M stakes 1 GEN to feature C1 on the shelf  - 3 agree, 0 disagree, 2 idle
+PASS  M stakes 1 GEN to feature C2 on the shelf  - 3 agree, 0 disagree, 2 idle
+PASS  the shelf lists both cards, newest first, read from the register under each entry  - ["C2","C1"]
+PASS  S cannot eject a clean card  - [EXPECTED] C1 carries no flag on the register; a featured card is ejected only once two of its tiers
+
+[01:02:31] ---- B: six briefs that tier 1 covers, booked; refusals that ask no model
+PASS  B1: "e my 80-word email to my landlord about a broken heater..." is booked at tier 1, 2 GEN held, 6 GEN back  - O1 100  3 agree, 0 disagree, 2 idle
+PASS  B1: "e a 60-word thank-you note to my neighbours from Englis..." is booked at tier 1, 2 GEN held, 6 GEN back  - O2 100  3 agree, 1 disagree, 1 idle
+PASS  B1: "e my 70-word apology email to a customer about a late d..." is booked at tier 1, 2 GEN held, 6 GEN back  - O3 100  1 agree, 3 disagree, 1 idle, then 3 agree, 0 disagree, 2 idle
+PASS  B2: "e my 50-word invitation to a birthday dinner from Engli..." is booked at tier 1, 2 GEN held, 6 GEN back  - O4 100  3 agree, 1 disagree, 1 idle
+PASS  B2: "e my 70-word message to my son's teacher about his abse..." is booked at tier 1, 2 GEN held, 6 GEN back  - O5 100  3 agree, 1 disagree, 1 idle
+PASS  B2: "e my 40-word note to a delivery driver about where to l..." is booked at tier 1, 2 GEN held, 6 GEN back  - O6 100  3 agree, 1 disagree, 1 idle
+PASS  M quotes their own card: refused, the 8 GEN back  - 4 agree, 0 disagree, 1 idle
+PASS  B1 sends 5 GEN instead of the top price: refused, the 5 GEN back  - 3 agree, 0 disagree, 2 idle
+PASS  B2 sends a brief already judged on C1: refused, the 8 GEN back  - 3 agree, 0 disagree, 2 idle
+PASS  M accepts before depositing any credit: refused, the stake must come from credit  - [EXPECTED] accepting O6 stakes 200000000000000000 atto of credit and this address holds 0; deposit() first
+PASS  M deposits 1.5 GEN of credit for stakes and dispute bonds  - 3 agree, 0 disagree, 2 idle
+PASS  B1 deposits 1 GEN of credit for stakes and dispute bonds  - 4 agree, 0 disagree, 1 idle
+PASS  B2 deposits 1 GEN of credit for stakes and dispute bonds  - 3 agree, 0 disagree, 2 idle
+
+[01:02:31] ---- C: accept, deliver, release and dispute
+PASS  S accepts somebody else's order: refused  - [EXPECTED] only the maker of C1 may accept O6
+PASS  M accepts O6, staking 0.2 GEN of credit; nothing is paid yet  - 4 agree, 0 disagree, 1 idle
+PASS  B2 cannot cancel once the maker has accepted and staked  - [EXPECTED] O6 is accepted; this call needs an order that is booked
+PASS  B2 cannot reclaim before the delivery deadline  - [EXPECTED] the work on O6 is due for another 1719 seconds
+PASS  M accepts O5, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M names a plain http page: refused  - [EXPECTED] the delivery address starts with https://
+PASS  S delivers on somebody else's order: refused  - [EXPECTED] only the maker of C1 may deliver O5
+PASS  M delivers O5: absence-message.html, and the buyer's 15-minute review window starts  - 4 agree, 0 disagree, 1 idle
+PASS  S settles inside the review window: refused, the window is still open  - [EXPECTED] the review window of O5 is open for another 861 seconds
+PASS  M accepts O1, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M delivers O1: heater-email.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  S releases somebody else's delivery: refused  - [EXPECTED] only the buyer who placed O1 may release it
+PASS  M cannot decline once the work is delivered  - [EXPECTED] O1 is delivered; this call needs an order that is booked or accepted
+PASS  B1 releases O1: the maker is paid the 2 GEN escrow, the stake goes back to the maker's credit  - 4 agree, 0 disagree, 1 idle
+PASS  B1 disputes an order already released: refused  - [EXPECTED] O1 is released; this call needs an order that is delivered
+PASS  M accepts O2, staking 0.2 GEN of credit; nothing is paid yet  - 4 agree, 0 disagree, 1 idle
+PASS  M delivers O2: thank-you-note.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  S disputes somebody else's delivery: refused before the page is read  - [EXPECTED] only the buyer who placed O2 may dispute it
+PASS  B1 disputes O2 (thank-you-note.html): the validators fetch the page and read it in both orders, verdict delivered (expected delivered), mask DD, page sha256 4859ffc52423...  - 3 agree, 0 disagree, 2 idle
+PASS  M accepts O3, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M delivers O3: apology-email.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  B1 disputes O3 (apology-email.html): the validators fetch the page and read it in both orders, verdict not_delivered (expected not_delivered), mask NN, page sha256 3ce5d59b022b...  - 3 agree, 0 disagree, 2 idle
+PASS  M accepts O4, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M delivers O4: dinner-invitation.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  B2 disputes O4 (dinner-invitation.html): the validators fetch the page and read it in both orders, verdict unclear (expected delivered or not_delivered or unclear), mask ND, page sha256 e1da4bb2c34b...  - 3 agree, 0 disagree, 2 idle
+
+[01:02:31] ---- D: the pricing outcomes, while the windows run
+PASS  B1: a 9000-word manual is outside every tier: the whole 8 GEN back  - O7 000  3 agree, 0 disagree, 2 idle
+PASS  B2: a 550-word product page, which the two orders may not read alike, comes to ambiguous (mask 110)  - O8 3 agree, 1 disagree, 1 idle
+PASS  the product page itself was read as an overlap, so the overlap is shown by it: 0.5 GEN of the bond paid and C1 frozen  - 110
+PASS  B2 quotes the frozen C1: refused, the 8 GEN back, no model asked  - 3 agree, 0 disagree, 2 idle
+PASS  B1 on the ladder C2: tiers 2 and 3 cover the essay, booked at tier 2, the narrowest: 3 GEN held, 3 GEN back  - O9 011  3 agree, 1 disagree, 1 idle
+PASS  B1 cancels the essay order before the maker accepts: the 3 GEN back  - 3 agree, 0 disagree, 2 idle
+
+[01:02:31] ---- E: the flag moves the stake on the shelf
+PASS  M can no longer withdraw the stake on the flagged C1  - [EXPECTED] C1 carries a flag on the register, so its stake can no longer be withdrawn; it is paid to
+PASS  M cannot eject their own card  - [EXPECTED] the maker who staked C1 may not eject it
+PASS  S ejects C1 and is paid the 1 GEN stake  - 4 agree, 0 disagree, 1 idle
+
+[01:02:31] ---- F: the windows end
+PASS  S settles O5 once its review window has passed with no dispute: the maker is paid 2 GEN, S nothing  - 3 agree, 0 disagree, 2 idle
+PASS  S reclaims somebody else's order: refused  - [EXPECTED] only the buyer who placed O6 may reclaim it
+PASS  M delivers O6 after its deadline: refused  - [EXPECTED] the work on O6 was due by 1795734176; the buyer may now reclaim the escrow
+PASS  B2 reclaims O6, never delivered: the 2 GEN escrow back, and the maker's 0.2 GEN stake to B2's credit  - 3 agree, 0 disagree, 2 idle
+
+[01:02:36] ---- G: close everything
+PASS  the shelf lists C2 alone: C1 was ejected  - ["C2"]
+PASS  M closes C2 and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+PASS  the shelf drops C2 the moment the register closes it, before its stake is withdrawn (the version 1 shelf kept it)  - []
+PASS  M withdraws the 1 GEN stake on the closed, unflagged C2  - 3 agree, 0 disagree, 2 idle
+PASS  M closes the frozen C1 and the 1.5 GEN left of its bond comes back  - 4 agree, 0 disagree, 1 idle
+PASS  M withdraws its 1.3 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  B1 withdraws its 1 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  B2 withdraws its 1.2 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  S withdraws credit it never had: refused  - [EXPECTED] this address holds no credit
+
+[01:02:46] ---- H: views, code and money
+PASS  stats(): every order ended, nothing held, and one of each delivery ending  - {"cards":2,"orders":9,"refusals":6,"now":1795734560,"exact":7,"outside":1,"ambiguous":1,"unclear":0,"accepted":6,"delivered":5,"released":1,"settled":1,"judged":3,"reclaimed":1,"declined":0,"cancelled":1,"judged_delivered":1,"judged_not_delivered":1,"judged_unclear":1,"fetch_failures":0,"live":0,"open_cards":0,"frozen_cards":0,"flags":1,"revisions":0,"held_bonds":"0","held_escrow":"0","held_stakes
+PASS  order rows: released, judged three times, settled by S, reclaimed with the stake to B2  - O1 released  , O2 judged delivered DD, O3 judged not_delivered NN, O4 judged unclear ND, O5 settled  , O6 reclaimed  , O9 cancelled  
+PASS  refusals(): the payable refusals are kept in the ring, each with its sender  - C1 is frozen: two of its tiers | this brief was already judged  | a quote on C1 is sent with exa | the maker of C1 may not quote  | the ambiguity bond is the valu | a deposit is sent with a value
+PASS  rule(): the delivery rule in words, with both windows  - accept,deliver,dispute,delivered,not_delivered,unclear,settle,reclaim,once
+FAIL  the register's own balance is zero  - 9800000000000000000
+PASS  the shelf's own balance is zero  - 0
+PASS  the code deployed at 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1 is byte for byte contracts/bracket.py  - 89731 bytes, sha256 e3f83cbb49b9a426ca28115bdab53ea3776d4cd88662120f70c66d1515e9c85e
+PASS  the code deployed at 0x9d0c505524734821b96D4C478436D6b978365E8a is byte for byte fixtures/listing.py  - 13776 bytes, sha256 d4e3ddb8d6cc8219d7a6a73b3196735937cf3a8f11442e9e1800f6034b8f7127
+FAIL  over the run every account ends exactly where the money table says, less exactly the fees its own transactions paid  - M 3.4967083354998865 (table 4.5, fees 0.003291664500113629)  B1 -12.003696599000085 (table -12, fees 0.003696599000085048)  B2 -2.3020076790000465 (table -2.3, fees 0.002007679000046228)  S 0.9990397132499654 (table 1, fees 0.000960286750034583)
+PASS  every one of the 80 transactions is FINALIZED with an execution result of FINISHED_WITH_RETURN or FINISHED_WITH_ERROR, and every one paid a fee
+
+[01:02:49] ---- I: a delivery the page text cannot decide
+PASS  M publishes C1's flagged tiers again: refused, the bond back  - 3 agree, 0 disagree, 2 idle
+PASS  M publishes C3, C1 with tier 2 made to start at 601 words, with a 1 GEN bond  - 4 agree, 0 disagree, 1 idle
+PASS  M deposits 1 GEN of credit  - 4 agree, 0 disagree, 1 idle
+PASS  B1 deposits 1 GEN of credit  - 4 agree, 0 disagree, 1 idle
+PASS  B1: a certified translation of a two-page diploma is booked at tier 3, the whole 8 GEN held  - O10 001  3 agree, 0 disagree, 2 idle
+PASS  M accepts O10, staking 0.8 GEN of credit  - 4 agree, 0 disagree, 1 idle
+PASS  M delivers O10: certified-diploma.html, the translation in text and the signed statement only as an image  - 5 agree, 0 disagree, 0 idle
+FAIL  B1 disputes O10: verdict undefined, mask undefined, page sha256 undefined..., and the money followed the verdict  - 0 agree, 3 disagree, 2 idle, then 0 agree, 3 disagree, 2 idle, then 3 agree, 0 disagree, 2 idle
+PASS  over the run the disputes came to every one of the three verdicts: {"thanks":"delivered","apology":"not_delivered","invite":"unclear"}
+PASS  M withdraws its 0.2 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  B1 withdraws its 1 GEN of credit  - 3 agree, 0 disagree, 2 idle
+FAIL  M closes C3 and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+      [01:03:49] S settle(O10)  0x1411590ebea3af026507b34dfaa89fd0b36a0ff5730a1dca4563e2ba658a2b1c  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 126326500003529
+PASS  the dispute on O10 was never carried, so S settles it once its window has passed: the maker is paid 8 GEN  - 4 agree, 0 disagree, 1 idle
+      [01:04:36] M withdraw()  0x598f18bf06576c2178d924e8ddfdd20c69849e1e267c020fe710238ac796f534  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 126305000003529
+PASS  M withdraws the 0.8 GEN stake that came back to its credit  - 4 agree, 0 disagree, 1 idle
+      [01:05:27] M close_card(C3)  0xfef7bdfa71e3d8d9d9d84c92cc314a44f6ac1f3eb1d4e1ca853a528b2f13c93a  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126313000002823
+PASS  M closes C3 now that nothing on it holds escrow, and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+      [01:06:08] M publish_card(English to Persian tra, [{"text":"Translation , 1) +1 GEN  0xe8ab72d845d3bd5491676ed9fae2224402894598f9affafe2d05e5b53e8355dd  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 78637500003529
+PASS  M publishes C4, declared a ladder, whose middle tier covers technical text only  - 4 agree, 0 disagree, 1 idle
+      [01:07:02] B2 quote(C4, Please translate my 20) +3 GEN  0x9d17af3164e1e0293d11069eb1f8579c9b22bd1df00b85650fe1739daf4e9f90  FINALIZED FINISHED_WITH_RETURN  3 agree, 0 disagree, 2 idle  fee 126364750002823
+PASS  B2: a 200-word poem on C4 reads 101: tiers 1 and 3 cover it and tier 2 does not, not the unbroken run a ladder promises, so it is unclear, the 3 GEN back and no bond moved  - O11 3 agree, 0 disagree, 2 idle
+      [01:07:57] M close_card(C4)  0x01a91a4c37e781bf2a88a152e44f9fffbf4fd4559e3556f437cd0b0a6d7d3ccf  FINALIZED FINISHED_WITH_RETURN  4 agree, 0 disagree, 1 idle  fee 126312250003529
+PASS  M closes C4 and the 1 GEN bond comes back  - 4 agree, 0 disagree, 1 idle
+PASS  over the run the quotes came to every pricing outcome: exact, outside, ambiguous, unclear
+PASS  stats() at the very end: nothing held, every order ended  - {"cards":4,"orders":11,"refusals":7,"now":1795741677,"exact":8,"outside":1,"ambiguous":1,"unclear":1,"accepted":7,"delivered":6,"released":1,"settled":2,"judged":3,"reclaimed":1,"declined":0,"cancelled":1,"judged_delivered":1,"judged_not_delivered":1,"judged_unclear":1,"fetch_failures":0,"live":0,"o
+PASS  the register's own balance is zero at the very end  - 0
+FAIL  over the whole run, phase I included, every account ends exactly where the money table says, less exactly the fees its own transactions paid  - M 13.296250767749873 (table 14.3, fees 0.003749232250127039)  B1 -12.003696599000085 (table -12, fees 0.003696599000085048)  B2 -2.302134043750049 (table -2.3, fees 0.002134043750049051)  S 0.9989133867499619 (table 1, fees 0.001086613250038112)
+PASS  every one of the 86 transactions is FINALIZED with an execution result, and every one paid a fee
+
+99 passed, 5 failed
+Bracket: 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1  Listing: 0x9d0c505524734821b96D4C478436D6b978365E8a
+transactions: 86 in 83 steps; sent a second time: quote_apology, dispute_diploma
+fees paid, atto: {"m":"3749232250127039","b1":"3696599000085048","b2":"2134043750049051","s":"1086613250038112"}
+
+# Part 3: RESUME=1 once more after one money-table entry was corrected (the refused close of C3 had been booked as +1 GEN to M); nothing is sent, every check is re-read.
+           S   0x494CE6D4E00Eb3E898C7084d2215D586322Ca1AE  a stranger who buys nothing: tries what it may not, settles an order whose window passed, ejects the flagged card
+PASS  M deploys contracts/bracket.py on GenVM v0.4 with quoted fees: FINALIZED, FINISHED_WITH_RETURN  - 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1  4 agree, 0 disagree, 1 idle
+PASS  M deploys contracts/fixtures/listing.py bound to the register: FINALIZED, FINISHED_WITH_RETURN  - 0x9d0c505524734821b96D4C478436D6b978365E8a  3 agree, 0 disagree, 2 idle
+PASS  the shelf names the register it was bound to  - {"register":"0x0d553e4f77c9fa024d68956b2eb41051ea1d76d1","entries":0,"min_stake":"1000000000000000000","feature":"the ma
+PASS  S deposits nothing: refused in the ring, nothing taken  - 4 agree, 0 disagree, 1 idle
+PASS  M publishes C1 with a 0.5 GEN bond: refused and the bond comes back in the same transaction  - 3 agree, 0 disagree, 2 idle
+PASS  M publishes C1, three tiers that are meant not to overlap, with a 2 GEN bond  - 3 agree, 0 disagree, 2 idle
+PASS  M publishes C2, a ladder card, with a 1 GEN bond  - 3 agree, 0 disagree, 2 idle
+PASS  M stakes 1 GEN to feature C1 on the shelf  - 3 agree, 0 disagree, 2 idle
+PASS  M stakes 1 GEN to feature C2 on the shelf  - 3 agree, 0 disagree, 2 idle
+PASS  the shelf lists both cards, newest first, read from the register under each entry  - ["C2","C1"]
+PASS  S cannot eject a clean card  - [EXPECTED] C1 carries no flag on the register; a featured card is ejected only once two of its tiers
+PASS  B1: "e my 80-word email to my landlord about a broken heater..." is booked at tier 1, 2 GEN held, 6 GEN back  - O1 100  3 agree, 0 disagree, 2 idle
+PASS  B1: "e a 60-word thank-you note to my neighbours from Englis..." is booked at tier 1, 2 GEN held, 6 GEN back  - O2 100  3 agree, 1 disagree, 1 idle
+PASS  B1: "e my 70-word apology email to a customer about a late d..." is booked at tier 1, 2 GEN held, 6 GEN back  - O3 100  1 agree, 3 disagree, 1 idle, then 3 agree, 0 disagree, 2 idle
+PASS  B2: "e my 50-word invitation to a birthday dinner from Engli..." is booked at tier 1, 2 GEN held, 6 GEN back  - O4 100  3 agree, 1 disagree, 1 idle
+PASS  B2: "e my 70-word message to my son's teacher about his abse..." is booked at tier 1, 2 GEN held, 6 GEN back  - O5 100  3 agree, 1 disagree, 1 idle
+PASS  B2: "e my 40-word note to a delivery driver about where to l..." is booked at tier 1, 2 GEN held, 6 GEN back  - O6 100  3 agree, 1 disagree, 1 idle
+PASS  M quotes their own card: refused, the 8 GEN back  - 4 agree, 0 disagree, 1 idle
+PASS  B1 sends 5 GEN instead of the top price: refused, the 5 GEN back  - 3 agree, 0 disagree, 2 idle
+PASS  B2 sends a brief already judged on C1: refused, the 8 GEN back  - 3 agree, 0 disagree, 2 idle
+PASS  M accepts before depositing any credit: refused, the stake must come from credit  - [EXPECTED] accepting O6 stakes 200000000000000000 atto of credit and this address holds 0; deposit() first
+PASS  M deposits 1.5 GEN of credit for stakes and dispute bonds  - 3 agree, 0 disagree, 2 idle
+PASS  B1 deposits 1 GEN of credit for stakes and dispute bonds  - 4 agree, 0 disagree, 1 idle
+PASS  B2 deposits 1 GEN of credit for stakes and dispute bonds  - 3 agree, 0 disagree, 2 idle
+PASS  S accepts somebody else's order: refused  - [EXPECTED] only the maker of C1 may accept O6
+PASS  M accepts O6, staking 0.2 GEN of credit; nothing is paid yet  - 4 agree, 0 disagree, 1 idle
+PASS  B2 cannot cancel once the maker has accepted and staked  - [EXPECTED] O6 is accepted; this call needs an order that is booked
+PASS  B2 cannot reclaim before the delivery deadline  - [EXPECTED] the work on O6 is due for another 1719 seconds
+PASS  M accepts O5, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M names a plain http page: refused  - [EXPECTED] the delivery address starts with https://
+PASS  S delivers on somebody else's order: refused  - [EXPECTED] only the maker of C1 may deliver O5
+PASS  M delivers O5: absence-message.html, and the buyer's 15-minute review window starts  - 4 agree, 0 disagree, 1 idle
+PASS  S settles inside the review window: refused, the window is still open  - [EXPECTED] the review window of O5 is open for another 861 seconds
+PASS  M accepts O1, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M delivers O1: heater-email.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  S releases somebody else's delivery: refused  - [EXPECTED] only the buyer who placed O1 may release it
+PASS  M cannot decline once the work is delivered  - [EXPECTED] O1 is delivered; this call needs an order that is booked or accepted
+PASS  B1 releases O1: the maker is paid the 2 GEN escrow, the stake goes back to the maker's credit  - 4 agree, 0 disagree, 1 idle
+PASS  B1 disputes an order already released: refused  - [EXPECTED] O1 is released; this call needs an order that is delivered
+PASS  M accepts O2, staking 0.2 GEN of credit; nothing is paid yet  - 4 agree, 0 disagree, 1 idle
+PASS  M delivers O2: thank-you-note.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  S disputes somebody else's delivery: refused before the page is read  - [EXPECTED] only the buyer who placed O2 may dispute it
+PASS  B1 disputes O2 (thank-you-note.html): the validators fetch the page and read it in both orders, verdict delivered (expected delivered), mask DD, page sha256 4859ffc52423...  - 3 agree, 0 disagree, 2 idle
+PASS  M accepts O3, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M delivers O3: apology-email.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  B1 disputes O3 (apology-email.html): the validators fetch the page and read it in both orders, verdict not_delivered (expected not_delivered), mask NN, page sha256 3ce5d59b022b...  - 3 agree, 0 disagree, 2 idle
+PASS  M accepts O4, staking 0.2 GEN of credit; nothing is paid yet  - 3 agree, 0 disagree, 2 idle
+PASS  M delivers O4: dinner-invitation.html, and the buyer's 15-minute review window starts  - 3 agree, 0 disagree, 2 idle
+PASS  B2 disputes O4 (dinner-invitation.html): the validators fetch the page and read it in both orders, verdict unclear (expected delivered or not_delivered or unclear), mask ND, page sha256 e1da4bb2c34b...  - 3 agree, 0 disagree, 2 idle
+PASS  B1: a 9000-word manual is outside every tier: the whole 8 GEN back  - O7 000  3 agree, 0 disagree, 2 idle
+PASS  B2: a 550-word product page, which the two orders may not read alike, comes to ambiguous (mask 110)  - O8 3 agree, 1 disagree, 1 idle
+PASS  the product page itself was read as an overlap, so the overlap is shown by it: 0.5 GEN of the bond paid and C1 frozen  - 110
+PASS  B2 quotes the frozen C1: refused, the 8 GEN back, no model asked  - 3 agree, 0 disagree, 2 idle
+PASS  B1 on the ladder C2: tiers 2 and 3 cover the essay, booked at tier 2, the narrowest: 3 GEN held, 3 GEN back  - O9 011  3 agree, 1 disagree, 1 idle
+PASS  B1 cancels the essay order before the maker accepts: the 3 GEN back  - 3 agree, 0 disagree, 2 idle
+PASS  M can no longer withdraw the stake on the flagged C1  - [EXPECTED] C1 carries a flag on the register, so its stake can no longer be withdrawn; it is paid to
+PASS  M cannot eject their own card  - [EXPECTED] the maker who staked C1 may not eject it
+PASS  S ejects C1 and is paid the 1 GEN stake  - 4 agree, 0 disagree, 1 idle
+PASS  S settles O5 once its review window has passed with no dispute: the maker is paid 2 GEN, S nothing  - 3 agree, 0 disagree, 2 idle
+PASS  S reclaims somebody else's order: refused  - [EXPECTED] only the buyer who placed O6 may reclaim it
+PASS  M delivers O6 after its deadline: refused  - [EXPECTED] the work on O6 was due by 1795734176; the buyer may now reclaim the escrow
+PASS  B2 reclaims O6, never delivered: the 2 GEN escrow back, and the maker's 0.2 GEN stake to B2's credit  - 3 agree, 0 disagree, 2 idle
+PASS  the shelf lists C2 alone: C1 was ejected  - ["C2"]
+PASS  M closes C2 and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+PASS  the shelf drops C2 the moment the register closes it, before its stake is withdrawn (the version 1 shelf kept it)  - []
+PASS  M withdraws the 1 GEN stake on the closed, unflagged C2  - 3 agree, 0 disagree, 2 idle
+PASS  M closes the frozen C1 and the 1.5 GEN left of its bond comes back  - 4 agree, 0 disagree, 1 idle
+PASS  M withdraws its 1.3 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  B1 withdraws its 1 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  B2 withdraws its 1.2 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  S withdraws credit it never had: refused  - [EXPECTED] this address holds no credit
+PASS  stats(): every order ended, nothing held, and one of each delivery ending  - {"cards":2,"orders":9,"refusals":6,"now":1795734560,"exact":7,"outside":1,"ambiguous":1,"unclear":0,"accepted":6,"delivered":5,"released":1,"settled":1,"judged":3,"reclaimed":1,"declined":0,"cancelled":1,"judged_delivered":1,"judged_not_delivered":1,"judged_unclear":1,"fetch_failures":0,"live":0,"open_cards":0,"frozen_cards":0,"flags":1,"revisions":0,"held_bonds":"0","held_escrow":"0","held_stakes
+PASS  order rows: released, judged three times, settled by S, reclaimed with the stake to B2  - O1 released  , O2 judged delivered DD, O3 judged not_delivered NN, O4 judged unclear ND, O5 settled  , O6 reclaimed  , O9 cancelled  
+PASS  refusals(): the payable refusals are kept in the ring, each with its sender  - C1 is frozen: two of its tiers | this brief was already judged  | a quote on C1 is sent with exa | the maker of C1 may not quote  | the ambiguity bond is the valu | a deposit is sent with a value
+PASS  rule(): the delivery rule in words, with both windows  - accept,deliver,dispute,delivered,not_delivered,unclear,settle,reclaim,once
+PASS  the register's own balance is zero  - 0
+PASS  the shelf's own balance is zero  - 0
+PASS  the code deployed at 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1 is byte for byte contracts/bracket.py  - 89731 bytes, sha256 e3f83cbb49b9a426ca28115bdab53ea3776d4cd88662120f70c66d1515e9c85e
+PASS  the code deployed at 0x9d0c505524734821b96D4C478436D6b978365E8a is byte for byte fixtures/listing.py  - 13776 bytes, sha256 d4e3ddb8d6cc8219d7a6a73b3196735937cf3a8f11442e9e1800f6034b8f7127
+PASS  over the run every account ends exactly where the money table says, less exactly the fees its own transactions paid  - M 13.296250767749873 (table 13.3, fees 0.003749232250127039)  B1 -12.003696599000085 (table -12, fees 0.003696599000085048)  B2 -2.302134043750049 (table -2.3, fees 0.002134043750049051)  S 0.9989133867499619 (table 1, fees 0.001086613250038112)
+PASS  every one of the 86 transactions is FINALIZED with an execution result of FINISHED_WITH_RETURN or FINISHED_WITH_ERROR, and every one paid a fee
+PASS  M publishes C1's flagged tiers again: refused, the bond back  - 3 agree, 0 disagree, 2 idle
+PASS  M publishes C3, C1 with tier 2 made to start at 601 words, with a 1 GEN bond  - 4 agree, 0 disagree, 1 idle
+PASS  M deposits 1 GEN of credit  - 4 agree, 0 disagree, 1 idle
+PASS  B1 deposits 1 GEN of credit  - 4 agree, 0 disagree, 1 idle
+PASS  B1: a certified translation of a two-page diploma is booked at tier 3, the whole 8 GEN held  - O10 001  3 agree, 0 disagree, 2 idle
+PASS  M accepts O10, staking 0.8 GEN of credit  - 4 agree, 0 disagree, 1 idle
+PASS  M delivers O10: certified-diploma.html, the translation in text and the signed statement only as an image  - 5 agree, 0 disagree, 0 idle
+FAIL  B1 disputes O10: verdict undefined, mask undefined, page sha256 undefined..., and the money followed the verdict  - 0 agree, 3 disagree, 2 idle, then 0 agree, 3 disagree, 2 idle, then 3 agree, 0 disagree, 2 idle
+PASS  over the run the disputes came to every one of the three verdicts: {"thanks":"delivered","apology":"not_delivered","invite":"unclear"}
+PASS  M withdraws its 0.2 GEN of credit  - 3 agree, 0 disagree, 2 idle
+PASS  B1 withdraws its 1 GEN of credit  - 3 agree, 0 disagree, 2 idle
+FAIL  M closes C3 and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+PASS  the dispute on O10 was never carried, so S settles it once its window has passed: the maker is paid 8 GEN  - 4 agree, 0 disagree, 1 idle
+PASS  M withdraws the 0.8 GEN stake that came back to its credit  - 4 agree, 0 disagree, 1 idle
+PASS  M closes C3 now that nothing on it holds escrow, and the 1 GEN bond comes back  - 3 agree, 0 disagree, 2 idle
+PASS  M publishes C4, declared a ladder, whose middle tier covers technical text only  - 4 agree, 0 disagree, 1 idle
+PASS  B2: a 200-word poem on C4 reads 101: tiers 1 and 3 cover it and tier 2 does not, not the unbroken run a ladder promises, so it is unclear, the 3 GEN back and no bond moved  - O11 3 agree, 0 disagree, 2 idle
+PASS  M closes C4 and the 1 GEN bond comes back  - 4 agree, 0 disagree, 1 idle
+PASS  over the run the quotes came to every pricing outcome: exact, outside, ambiguous, unclear
+PASS  stats() at the very end: nothing held, every order ended  - {"cards":4,"orders":11,"refusals":7,"now":1795741677,"exact":8,"outside":1,"ambiguous":1,"unclear":1,"accepted":7,"delivered":6,"released":1,"settled":2,"judged":3,"reclaimed":1,"declined":0,"cancelled":1,"judged_delivered":1,"judged_not_delivered":1,"judged_unclear":1,"fetch_failures":0,"live":0,"o
+PASS  the register's own balance is zero at the very end  - 0
+PASS  over the whole run, phase I included, every account ends exactly where the money table says, less exactly the fees its own transactions paid  - M 13.296250767749873 (table 13.3, fees 0.003749232250127039)  B1 -12.003696599000085 (table -12, fees 0.003696599000085048)  B2 -2.302134043750049 (table -2.3, fees 0.002134043750049051)  S 0.9989133867499619 (table 1, fees 0.001086613250038112)
+PASS  every one of the 86 transactions is FINALIZED with an execution result, and every one paid a fee
+102 passed, 2 failed
+Bracket: 0x0d553e4f77c9FA024d68956b2eb41051ea1d76d1  Listing: 0x9d0c505524734821b96D4C478436D6b978365E8a
+transactions: 86 in 83 steps; sent a second time: quote_apology, dispute_diploma
+fees paid, atto: {"m":"3749232250127039","b1":"3696599000085048","b2":"2134043750049051","s":"1086613250038112"}
